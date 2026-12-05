@@ -55,16 +55,16 @@ h2 { margin: 0; font-size: 26px; }
 .meta input { width: 60px; min-height: 38px; font-size: 18px; padding: 0; border-radius: 10px; }
 .meta button { min-height: 38px; padding: 0 10px; }
 
-.tr { display: grid; grid-template-columns: 22px 1fr 46px 34px 54px 52px; gap: 5px; align-items: center; text-align: center; padding: 2px 0; font-size: 17px; }
+.tr { display: grid; grid-template-columns: 20px 54px 1fr 40px 1fr 52px; gap: 5px; align-items: center; text-align: center; padding: 2px 0; font-size: 17px; }
 .tr.hd { color: var(--mut); font-size: 13px; padding: 0; margin-top: 2px; }
 .tr.off { color: var(--dim); }
-.tr .lt { background: var(--lt); border-radius: 8px; padding: 9px 0; color: var(--mut); }
+.tr .lt { background: var(--lt); border-radius: 8px; padding: 6px 0; color: var(--mut); font-size: 13px; }
 .tr input { min-height: 48px; font-size: 20px; padding: 0; border-radius: 10px; }
 .tr button { min-height: 48px; padding: 0; }
 .tr.ok span, .tr.ok input { color: var(--gray-t); }
 .tr.ok input { background: var(--bg); border-color: var(--gray-b); }
 .tr.ok button { background: var(--gray-b); color: var(--gray-t); }
-.tr.next { outline: 1px solid var(--go); border-radius: 10px; }
+.tr.next { outline: 1px solid var(--go); border-radius: 12px; padding: 7px 7px; margin: 3px -7px; }
 .tr.next button.go { background: var(--go); color: #fff; font-size: 22px; font-weight: 700; }
 
 nav { display: flex; gap: 6px; padding: 4px 10px 8px; }
@@ -96,11 +96,9 @@ td.act button { min-height: 42px; width: 42px; padding: 0; }
 #modal > div { background: var(--modal); border-radius: 18px; padding: 16px; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
 .tg { flex: 1 1 100%; min-width: 0; }
 .tg .chip { flex: 1; min-width: 0; padding: 0 8px; }
-.tw1 { display: flex; gap: 4px; align-items: center; }
-.tg .tw1 { flex: 1; min-width: 0; }
-.chip30 { min-height: 40px; min-width: 52px; padding: 0 8px; font-size: 15px; }
-#toast { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); background: var(--modal); border: 1px solid var(--bd); border-radius: 14px; padding: 6px 10px 6px 16px; display: flex; align-items: center; justify-content: space-between; z-index: 5; }
-#toast[hidden] { display: none; }
+.chip { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; line-height: 1.15; }
+.chip .cn { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+.chip .ct { font-size: 22px; font-weight: 700; }
 .hs { display: grid; grid-template-columns: 22px 1fr 52px 1fr 46px; gap: 6px; align-items: center; text-align: center; }
 .hs input { min-height: 46px; font-size: 20px; padding: 0; border-radius: 10px; }
 .hs button { min-height: 46px; padding: 0; }

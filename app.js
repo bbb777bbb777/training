@@ -232,13 +232,24 @@ function checkAlarms() {
   const now = Date.now();
   S.cur.timers.forEach((t) => {
     if (t.rung || now < t.end + 900) return;
-    t.rung = true;
-    if (!ctx) return;
-    if (t.sounded) { alarmLog.unshift(clock() + ' ' + t.name + ': tone played'); return; }
+    if (!ctx) { t.rung = true; return; }
+    if (t.sounded) { t.rung = true; alarmLog.unshift(clock() + ' ' + t.name + ': tone played'); return; }
+    t.tries = (t.tries || 0) + 1;
     killBeeps(t.id);
-    alarmLog.unshift(clock() + ' ' + t.name + ': fallback tone, context ' + ctx.state);
-    const go = () => beepAt(ctx.currentTime + 0.05);
-    if (ctx.state === 'running') go(); else ctx.resume().then(go).catch(() => {});
+    if (ctx.state === 'running') {
+      t.rung = true;
+      alarmLog.unshift(clock() + ' ' + t.name + ': fallback tone');
+      beepAt(ctx.currentTime + 0.05);
+      return;
+    }
+    // Kontext hängt (z. B. durch Musik unterbrochen): erst resume, nach 3 s einen neuen Kontext
+    if (t.tries === 3) {
+      alarmLog.unshift(clock() + ' ' + t.name + ': context ' + ctx.state + ', new context');
+      try { ctx.close(); } catch (e) { /* ignorieren */ }
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    ctx.resume().catch(() => {});
+    if (t.tries > 30) { t.rung = true; alarmLog.unshift(clock() + ' ' + t.name + ': no sound possible, context ' + ctx.state); }
   });
   alarmLog.length = Math.min(alarmLog.length, 6);
 }
@@ -276,7 +287,7 @@ function gcol(key) { // jede Superset-Gruppe behält ihre Farbe für das ganze T
 }
 function renderTimers() {
   const box = $('timers'), ts = S.cur ? S.cur.timers : [], now = Date.now();
-  box.querySelectorAll('.chip').forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.parentNode.remove(); });
+  box.querySelectorAll('.chip').forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.remove(); });
   box.querySelectorAll('.tg').forEach((g) => { if (!g.children.length) g.remove(); });
   ts.forEach((t) => {
     let c = box.querySelector('[data-id="' + t.id + '"]');
@@ -288,15 +299,15 @@ function renderTimers() {
         parent = box.querySelector('.tg[data-g="' + t.grp + '"]');
         if (!parent) { parent = document.createElement('div'); parent.className = 'tg'; parent.dataset.g = t.grp; box.appendChild(parent); }
       }
-      const w = document.createElement('div'); w.className = 'tw1';
-      const p = document.createElement('button'); p.className = 'chip30'; p.dataset.a = 't30'; p.dataset.id = t.id; p.textContent = '+30'; p.setAttribute('aria-label', 'Add 30 seconds to ' + t.name);
-      w.appendChild(c); w.appendChild(p); parent.appendChild(w);
+      c.innerHTML = '<span class="cn"></span><span class="ct"></span>';
+      parent.appendChild(c);
     }
-    if (t.grp) c.parentNode.parentNode.className = 'tg g' + gcol(t.grp);
+    if (t.grp) c.parentNode.className = 'tg g' + gcol(t.grp);
     const left = Math.ceil((t.end - now) / 1000);
     const txt = left <= 0 ? 'Done' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    const l = t.name + ' ' + txt;
-    if (c.textContent !== l) c.textContent = l;
+    const cn = c.firstChild, ct = c.lastChild;
+    if (cn.textContent !== t.name) cn.textContent = t.name;
+    if (ct.textContent !== txt) ct.textContent = txt;
     c.classList.toggle('done', left <= 0);
   });
 }
@@ -334,15 +345,6 @@ function nextOpen(from, skipKey) { // nächste unfertige Übung nach Position fr
   }
   return -1;
 }
-let undoSnap = null, toastTimer = 0;
-function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg + ' ';
-  const b = document.createElement('button'); b.dataset.a = 'undo'; b.className = 'sm'; b.textContent = 'Undo';
-  t.appendChild(b); t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; undoSnap = null; }, 6000);
-}
-function snap() { undoSnap = JSON.stringify(S.cur); }
 function progressTxt() {
   let d = 0, n = 0;
   items(S.cur.w).forEach((it) => { const k = needOf(it); n += k; d += Math.min(cnt(it), k); });
@@ -449,7 +451,7 @@ function trainHtml() {
     const head = '<span>' + (i + 1) + '</span><span class="lt">' + lr + '</span>';
     if (i < idx) {
       const s = done[i];
-      h += '<div class="tr ok">' + head + '<span>' + fmt(s.w) + '</span><span>' + tl + '</span><input data-f="rep" data-t="' + s.t + '" inputmode="numeric" value="' + s.reps + '"><button data-a="sdel" data-t="' + s.t + '" aria-label="Set done, tap to delete">✓</button></div>';
+      h += '<div class="tr ok">' + head + '<span>' + fmt(s.w) + '</span><span>' + tl + '</span><input data-f="rep" data-t="' + s.t + '" inputmode="numeric" value="' + s.reps + '"><button data-a="sedit" aria-label="Set done, tap to edit reps">✓</button></div>';
     } else if (i === idx) {
       const pre = t.r || (ls ? ls.reps : 10);
       h += '<div class="tr next">' + head + '<span>' + fmt(e.w) + '</span><span>' + tl + '</span><input id="r" aria-label="Reps" inputmode="numeric" value="' + pre + '"><button data-a="setdone" class="go" aria-label="Save set">✓</button></div>';
@@ -457,7 +459,7 @@ function trainHtml() {
       h += '<div class="tr off">' + head + '<span>' + fmt(e.w) + '</span><span>' + tl + '</span><span></span><span></span></div>';
     }
   }
-  h += '<div class="row">' + (idx >= rows ? '<button data-a="xtra" class="sm">+ Extra set</button>' : '') +
+  h += '<div class="row">' + (idx > 0 && done[idx - 1] ? '<button data-a="sdel" data-t="' + done[idx - 1].t + '" class="sm">Redo last set</button>' : '') + (idx >= rows ? '<button data-a="xtra" class="sm">+ Extra set</button>' : '') +
     (mem.length > 1 ? '<button data-a="ssoff" class="sm">Leave superset</button>' : '<button data-a="ssask" class="sm">Start superset…</button>') + '</div>';
   return h;
 }
@@ -845,27 +847,14 @@ document.addEventListener('click', (ev) => {
     case 'setdone': {
       saveInputs();
       const e = ex(it), reps = Math.max(0, Math.round(num($('r').value)));
-      snap();
       S.cur.sets.push({ id: it.id, w: e.w, reps, t: Date.now() });
       e.note = ''; e.reset5 = false;
-      afterSet(it); save(); render(); toast('Set saved.'); break;
+      afterSet(it); save(); render(); break;
     }
+    case 'sedit': { const r = b.parentNode.querySelector('input'); if (r) { r.focus(); r.select(); } break; }
     case 'sdel':
-      snap(); S.cur.sets = S.cur.sets.filter((s) => String(s.t) !== b.dataset.t); save(); render(); toast('Set deleted.');
+      S.cur.sets = S.cur.sets.filter((s) => String(s.t) !== b.dataset.t); save(); render();
       break;
-    case 'undo':
-      if (undoSnap && S.cur) {
-        S.cur.timers.forEach((t) => killBeeps(t.id));
-        S.cur = JSON.parse(undoSnap); undoSnap = null;
-        S.cur.timers.forEach(schedule);
-        save(); render();
-      }
-      $('toast').hidden = true; break;
-    case 't30': {
-      const t = S.cur && S.cur.timers.find((x) => x.id === b.dataset.id);
-      if (t) { killBeeps(t.id); t.end = Math.max(t.end, Date.now()) + 30000; t.rung = false; t.sounded = false; ensureAudio(); schedule(t); save(); renderTimers(); }
-      break;
-    }
     case 'hsdel': { const h = S.history[histIdx]; if (h) { h.sets.splice(Number(b.dataset.n), 1); save(); render(); } break; }
     case 'hwdel':
       if (confirm('Delete this whole workout from the history? This cannot be undone.')) { S.history.splice(histIdx, 1); save(); view = 'hist'; render(); }
