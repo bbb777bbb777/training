@@ -52,6 +52,27 @@ select { font: inherit; color: #fff; background: #111; border: 1px solid #333; b
 input.txt { font-size: 18px; text-align: left; padding: 0 12px; }
 .card input:not(.txt) { font-size: 20px; }
 .row > button.on { background: #444; font-weight: 700; }
-@keyframes pulse { 50% { opacity: .5; } }
-.chip.fresh { background: #c98a00; animation: pulse .6s 5; }
-.chip.done { animation: pulse 1s infinite; }
+
+.chip.done { background: #e07b00; color: #000; font-weight: 700; animation: flash .4s 3; }
+@keyframes flash { 50% { background: #fff; } }
+.wline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wline .big { font-size: 40px; font-weight: 800; }
+.tr { display: grid; grid-template-columns: 34px 1fr 52px 40px 64px 52px; gap: 6px; align-items: center; text-align: center; padding: 4px 0; font-size: 18px; }
+.tr.hd { color: #999; font-size: 13px; padding: 0; }
+.tr.off { color: #666; }
+.tr input { min-height: 48px; font-size: 22px; padding: 0; border-radius: 10px; }
+.tr button { min-height: 48px; padding: 0; }
+.tr.ok button { background: #1d7a3a; }
+.tr.next button.go { background: #25954a; font-size: 24px; }
+.tr.next { background: #161616; border-radius: 12px; }
+.tw { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 15px; }
+th { color: #999; font-weight: 400; font-size: 13px; text-align: left; padding: 2px 4px; }
+td { padding: 3px 3px; }
+td input, td select { min-height: 42px; font-size: 16px; padding: 0 4px; border-radius: 8px; }
+td input.txt { min-width: 150px; font-size: 16px; }
+td:nth-child(2) select { min-width: 96px; }
+td:nth-child(3) select, td:nth-child(7) select { min-width: 58px; }
+td:nth-child(4) input, td:nth-child(5) input, td:nth-child(6) input { min-width: 58px; }
+td.act { white-space: nowrap; }
+td.act button { min-height: 42px; width: 42px; padding: 0; }
