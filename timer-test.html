@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<title>Timer-Test</title>
+<link rel="stylesheet" href="timer-test.css">
+</head>
+<body>
+<main>
+  <h1>Timer-Test</h1>
+
+  <section>
+    <label for="mode">Audio-Modus</label>
+    <select id="mode">
+      <option value="transient" selected>transient (Musik leiser)</option>
+      <option value="transient-solo">transient-solo (Musik pausiert)</option>
+      <option value="ambient">ambient (mischt, Stummschalter gilt)</option>
+      <option value="playback">playback (ignoriert Stummschalter)</option>
+      <option value="auto">auto (Standard)</option>
+    </select>
+    <button id="beep" class="big">Ton jetzt</button>
+  </section>
+
+  <section>
+    <div id="clock" class="clock">--</div>
+    <div class="row">
+      <button data-sec="10" class="big">10 s</button>
+      <button data-sec="30" class="big">30 s</button>
+      <button data-sec="90" class="big">90 s</button>
+    </div>
+    <button id="stop" class="big secondary">Stopp</button>
+  </section>
+
+  <section>
+    <button id="wake" class="big secondary">Bildschirm an halten: aus</button>
+  </section>
+
+  <section>
+    <h2>Status</h2>
+    <pre id="status"></pre>
+  </section>
+
+  <section>
+    <h2>Testen</h2>
+    <ol>
+      <li>Musik starten, dann 10 s: Ton hörbar? Musik danach wieder normal?</li>
+      <li>Stummschalter an, 10 s: Ton hörbar? Mit jedem Audio-Modus probieren.</li>
+      <li>Wake Lock an, 90 s ohne Berühren: bleibt der Bildschirm an?</li>
+      <li>30 s starten, iPhone sperren: kommt der Ton? Nach dem Entsperren stimmt die Zeit?</li>
+      <li>Alles auch nach „Zum Home-Bildschirm“ wiederholen.</li>
+    </ol>
+  </section>
+</main>
+<script src="timer-test.js"></script>
+</body>
+</html>

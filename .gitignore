@@ -1,0 +1,15 @@
+# Private Trainingsdaten – nie committen
+*.xlsx
+*.xls
+*.csv
+*.json
+backup*
+*backup*
+*.bak
+
+# Projektnotizen (enthalten Plan, Geräte, Gewichte) – nur lokal
+CLAUDE.md
+
+# macOS / lokale Einstellungen
+.DS_Store
+.claude/
