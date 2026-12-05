@@ -21,6 +21,8 @@ const REST = { S1: 240, S2: 150, T3a: 75, T3b: 150, T3c: 75 };
 const EQUIP = { bar: 'BB', db: 'DB', cable: 'CBL', machine: 'MCH', body: 'BW' };
 const TL = { S1: 'T1', S2: 'T2', T3a: 'T3a', T3b: 'T3b', T3c: 'T3c' };
 let histIdx = 0;
+const WN = { A: 'A1', B: 'B1', C: 'A2', D: 'B2' };
+const THEMES = ['auto', 'day', 'night'];
 const KEY = 'gzclp-v1';
 
 // ---------- Zustand ----------
@@ -198,27 +200,33 @@ function killBeeps(id) {
   (beeps[id] || []).forEach((o) => { try { o.stop(); } catch (e) { /* schon fertig */ } });
   delete beeps[id];
 }
-// list = Übungen, die sich die Pause teilen (Superset) oder eine einzelne
+// list = Übungen, die gleichzeitig pausieren; bei einem Superset je Übung ein Timer, optisch gruppiert
 function startTimer(list) {
-  const ids = list.map((x) => x.id);
-  const key = ids.join('+');
-  S.cur.timers.filter((t) => t.key === key).forEach((t) => killBeeps(t.id));
-  S.cur.timers = S.cur.timers.filter((t) => t.key !== key);
-  const sec = Math.max(...list.map(restOf));
-  const t = { id: 't' + Date.now(), key, ids, name: list.map((x) => x.name).join(' + '), end: Date.now() + sec * 1000 };
-  S.cur.timers.push(t);
+  const now = Date.now(), grp = list.length > 1 ? 'g' + now : '';
+  list.forEach((x, n) => {
+    S.cur.timers.filter((t) => t.key === x.id).forEach((t) => killBeeps(t.id));
+    S.cur.timers = S.cur.timers.filter((t) => t.key !== x.id);
+    const t = { id: 't' + now + n, key: x.id, ids: [x.id], grp, name: x.name, end: now + restOf(x) * 1000 };
+    S.cur.timers.push(t);
+    schedule(t);
+  });
   ensureAudio();
-  schedule(t);
 }
 function renderTimers() {
   const box = $('timers'), ts = S.cur ? S.cur.timers : [], now = Date.now();
-  [...box.children].forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.remove(); });
+  box.querySelectorAll('.chip').forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.remove(); });
+  box.querySelectorAll('.tg').forEach((g) => { if (!g.children.length) g.remove(); });
   ts.forEach((t) => {
     let c = box.querySelector('[data-id="' + t.id + '"]');
     if (!c) {
       c = document.createElement('button');
       c.className = 'chip'; c.dataset.a = 'tgo'; c.dataset.id = t.id;
-      box.appendChild(c);
+      let parent = box;
+      if (t.grp) {
+        parent = box.querySelector('.tg[data-g="' + t.grp + '"]');
+        if (!parent) { parent = document.createElement('div'); parent.className = 'tg'; parent.dataset.g = t.grp; box.appendChild(parent); }
+      }
+      parent.appendChild(c);
     }
     const left = Math.ceil((t.end - now) / 1000);
     const txt = left <= 0 ? 'Done' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
@@ -270,7 +278,7 @@ function render() {
   nav.innerHTML = '';
   const back = (to) => '<button data-a="' + to + '" class="sm">‹ Back</button>';
   if (view === 'train' && S.cur) {
-    top.innerHTML = '<h1>Workout ' + S.cur.w + '</h1><button data-a="home" class="sm">Menu</button><button data-a="finish" class="sm warn">Finish</button>';
+    top.innerHTML = '<h1>Workout ' + WN[S.cur.w] + '</h1><button data-a="home" class="sm">Menu</button><button data-a="finish" class="sm warn">Finish</button>';
     m.innerHTML = trainHtml();
     nav.innerHTML = items(S.cur.w).map((it, i) => {
       const d = cnt(it) >= needOf(it);
@@ -295,12 +303,12 @@ function render() {
     let h = '';
     const fresh = !Object.keys(S.plan).some((k) => S.plan[k].some((it) => ex(it).w > 0));
     if (fresh && !S.cur) h += '<div class="note">First start: enter your starting weights first.</div><button class="pri" data-a="cfg">Enter starting weights</button>';
-    if (S.cur) h += '<button class="pri" data-a="resume">Resume workout (' + S.cur.w + ')</button>';
-    else h += '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + nextWorkout() + '</button>';
+    if (S.cur) h += '<button class="pri" data-a="resume">Resume workout (' + WN[S.cur.w] + ')</button>';
+    else h += '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + WN[nextWorkout()] + '</button>';
     h += '<div class="lbl">Other workout</div><div class="row">' +
-      'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + k + '</button>').join('') + '</div>' +
+      'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + WN[k] + '</button>').join('') + '</div>' +
       (S.cur ? '' : '<button data-a="cfg">Configuration (weights, exercises, rests)</button>') +
-      '<button data-a="hist">History</button><button data-a="backup">Backup</button>';
+      '<button data-a="hist">History</button><button data-a="backup">Backup</button><button data-a="theme" class="sm">Theme: ' + (S.theme || 'auto') + '</button>';
     m.innerHTML = h;
   }
   renderTimers();
@@ -342,7 +350,7 @@ function trainHtml() {
 
 function cfgHtml() {
   const types = Object.keys(SCHEME);
-  let h = '<div class="row">' + 'ABCD'.split('').map((x) => '<button data-a="cfgk" data-k="' + x + '" class="' + (x === cfgK ? 'on' : '') + '">' + x + '</button>').join('') + '</div>';
+  let h = '<div class="row">' + 'ABCD'.split('').map((x) => '<button data-a="cfgk" data-k="' + x + '" class="' + (x === cfgK ? 'on' : '') + '">' + WN[x] + '</button>').join('') + '</div>';
   h += '<div class="muted">T1 = 5×3+ / 6×2+ / 10×1+, T2 = 3×10 / 8 / 6, T3a = 3×15+, T3b = 3×max, T3c = 3×12. Equipment: BB barbell, DB dumbbell, CBL cable, MCH machine, BW bodyweight. Weight, equipment, step and rest apply to the exercise in all workouts. Same SS number = superset.</div>';
   h += '<div class="tw"><table><thead><tr><th>Exercise</th><th>Eq.</th><th>Type</th><th>kg</th><th>Step</th><th>Rest s</th><th>SS</th><th></th></tr></thead><tbody>';
   S.plan[cfgK].forEach((it, i) => {
@@ -367,13 +375,13 @@ function histHtml() {
   return S.history.map((h, i) => {
     const n = new Set(h.sets.map((s) => s.id)).size;
     const dur = h.start && h.end ? ' · ' + Math.round((h.end - h.start) / 60000) + ' min' : '';
-    return '<button class="hrow" data-a="hdet" data-i="' + i + '"><b>' + h.date + '</b> · Workout ' + h.w + '<br><span class="muted">' + n + ' exercises, ' + h.sets.length + ' sets' + dur + '</span></button>';
+    return '<button class="hrow" data-a="hdet" data-i="' + i + '"><b>' + h.date + '</b> · Workout ' + WN[h.w] + '<br><span class="muted">' + n + ' exercises, ' + h.sets.length + ' sets' + dur + '</span></button>';
   }).reverse().join('');
 }
 
 function detailHtml(h) {
   const ids = [...new Set(h.sets.map((s) => s.id))];
-  let head = '<h2>' + h.date + ' · Workout ' + h.w + '</h2>';
+  let head = '<h2>' + h.date + ' · Workout ' + WN[h.w] + '</h2>';
   if (h.start && h.end) head += '<div class="muted">' + hm(h.start) + ' – ' + hm(h.end) + ' · ' + Math.round((h.end - h.start) / 60000) + ' min</div>';
   return head + ids.map((id) => {
     const ss = h.sets.filter((s) => s.id === id);
@@ -443,7 +451,7 @@ $('imp').addEventListener('change', (ev) => {
       const d = JSON.parse(r.result);
       if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Not a valid backup');
       if (!confirm('Replace all current data with the backup? (' + d.history.length + ' workouts)')) return;
-      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan() };
+      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme };
       save(); view = 'home'; render();
     } catch (e) { alert('Import failed: ' + e.message); }
   };
@@ -458,6 +466,7 @@ document.addEventListener('click', (ev) => {
   const it = S.cur && view === 'train' ? items(S.cur.w)[S.cur.i] : null;
   switch (a) {
     case 'home': saveInputs(); view = 'home'; render(); break;
+    case 'theme': S.theme = THEMES[(THEMES.indexOf(S.theme || 'auto') + 1) % 3]; save(); applyTheme(); render(); break;
     case 'hist': view = 'hist'; render(); break;
     case 'hdet': histIdx = Number(b.dataset.i); view = 'hdet'; render(); break;
     case 'rest30': S.cur.rest[it.id] = restOf(it) + 30; save(); render(); break;
@@ -577,6 +586,14 @@ document.addEventListener('change', (ev) => {
   save();
 });
 
+function applyTheme() {
+  const th = S.theme || 'auto';
+  const day = th === 'day' || (th === 'auto' && !matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.classList.toggle('day', day);
+  document.querySelector('meta[name=theme-color]').content = day ? '#f3f3ee' : '#000000';
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+applyTheme();
 syncWake();
 render();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
