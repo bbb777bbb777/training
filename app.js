@@ -276,7 +276,7 @@ function gcol(key) { // jede Superset-Gruppe behält ihre Farbe für das ganze T
 }
 function renderTimers() {
   const box = $('timers'), ts = S.cur ? S.cur.timers : [], now = Date.now();
-  box.querySelectorAll('.chip').forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.remove(); });
+  box.querySelectorAll('.chip').forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.parentNode.remove(); });
   box.querySelectorAll('.tg').forEach((g) => { if (!g.children.length) g.remove(); });
   ts.forEach((t) => {
     let c = box.querySelector('[data-id="' + t.id + '"]');
@@ -288,9 +288,11 @@ function renderTimers() {
         parent = box.querySelector('.tg[data-g="' + t.grp + '"]');
         if (!parent) { parent = document.createElement('div'); parent.className = 'tg'; parent.dataset.g = t.grp; box.appendChild(parent); }
       }
-      parent.appendChild(c);
+      const w = document.createElement('div'); w.className = 'tw1';
+      const p = document.createElement('button'); p.className = 'chip30'; p.dataset.a = 't30'; p.dataset.id = t.id; p.textContent = '+30'; p.setAttribute('aria-label', 'Add 30 seconds to ' + t.name);
+      w.appendChild(c); w.appendChild(p); parent.appendChild(w);
     }
-    if (t.grp) c.parentNode.className = 'tg g' + gcol(t.grp);
+    if (t.grp) c.parentNode.parentNode.className = 'tg g' + gcol(t.grp);
     const left = Math.ceil((t.end - now) / 1000);
     const txt = left <= 0 ? 'Done' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     const l = t.name + ' ' + txt;
@@ -332,6 +334,20 @@ function nextOpen(from, skipKey) { // nächste unfertige Übung nach Position fr
   }
   return -1;
 }
+let undoSnap = null, toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg + ' ';
+  const b = document.createElement('button'); b.dataset.a = 'undo'; b.className = 'sm'; b.textContent = 'Undo';
+  t.appendChild(b); t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; undoSnap = null; }, 6000);
+}
+function snap() { undoSnap = JSON.stringify(S.cur); }
+function progressTxt() {
+  let d = 0, n = 0;
+  items(S.cur.w).forEach((it) => { const k = needOf(it); n += k; d += Math.min(cnt(it), k); });
+  return d + '/' + n;
+}
 function afterSet(it) {
   const done = cnt(it) >= needOf(it);
   if (done) { // letzter Satz: kein Timer mehr für diese Übung
@@ -354,12 +370,12 @@ function render() {
   nav.innerHTML = '';
   const back = (to) => '<button data-a="' + to + '" class="sm">‹ Back</button>';
   if (view === 'train' && S.cur) {
-    top.innerHTML = '<h1>Workout ' + WN[S.cur.w] + '</h1><button data-a="home" class="sm">Menu</button><button data-a="finish" class="sm warn">Finish</button>';
+    top.innerHTML = '<h1>Workout ' + WN[S.cur.w] + ' · ' + progressTxt() + '</h1><button data-a="home" class="sm">Menu</button><button data-a="finish" class="sm warn">Finish</button>';
     m.innerHTML = trainHtml();
     const gk = groupKeys();
     nav.innerHTML = items(S.cur.w).map((it, i) => {
       const d = cnt(it) >= needOf(it), g = groupOf(it);
-      return '<button data-a="go" data-i="' + i + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : '') + (g ? 'gm g' + gcol(g) : '') + '">' + (i + 1) + '</button>';
+      return '<button data-a="go" data-i="' + i + '" aria-label="' + esc(it.name) + (d ? ', done' : '') + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : '') + (g ? 'gm g' + gcol(g) : '') + '">' + (i + 1) + '</button>';
     }).join('') + groupKeys().map((g, gi) => {
       const ix = items(S.cur.w).map((x, i) => (groupOf(x) === g ? i : -1)).filter((i) => i >= 0);
       return ix.length < 2 ? '' : '<span class="br g' + gcol(g) + ' cs' + (ix[0] + 1) + ' ce' + (ix[ix.length - 1] + 2) + ' r' + (gi + 2) + '"></span>';
@@ -391,6 +407,7 @@ function render() {
     let h = '';
     const fresh = !Object.keys(S.plan).some((k) => S.plan[k].some((it) => ex(it).w > 0));
     if (fresh && !S.cur) h += '<div class="note">First start: enter your starting weights first.</div><button class="pri" data-a="cfg">Enter starting weights</button>';
+    if (S.history.length && (!S.lastExport || Date.now() - S.lastExport > 14 * 864e5)) h += '<div class="note">No backup in the last 14 days. <button data-a="backup" class="sm">Back up now</button></div>';
     h += '<div class="lbl">Other workout</div><div class="row">' +
       'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + WN[k] + '<small>' + ago(lastDone(k)) + '</small></button>').join('') + '</div>';
     h += S.cur ? '<button class="pri" data-a="resume">Resume workout (' + WN[S.cur.w] + ')</button>'
@@ -417,8 +434,8 @@ function trainHtml() {
   const rows = Math.max(t.n, idx) + (S.cur.xtra[it.id] ? 1 : 0);
   const mem = members(groupOf(it));
   let h = '<div class="hl"><div><div class="nm">' + esc(it.name) + '</div><div class="big">' + fmt(e.w) + ' kg · ' + label(it.type, e.stage) + '</div></div><button data-a="wtoggle" class="sm">Change weight</button></div>';
-  if (wOpen) h += '<div class="stepper"><button data-a="wm">−</button><input id="w" inputmode="decimal" value="' + fmt(e.w) + '"><button data-a="wp">+</button></div>';
-  h += '<div class="meta"><span>' + EQUIP[e.equip] + (e.equip === 'db2' ? ' · 2×' + fmt(e.w / 2) : '') + (e.equip === 'bar' && plates(e.w) ? ' · ' + plates(e.w) : '') + '</span><span class="rest">Rest <input id="rest" inputmode="numeric" value="' + restOf(it) + '"> s <button data-a="rest30" class="sm">+30</button></span></div>';
+  if (wOpen) h += '<div class="stepper"><button data-a="wm" aria-label="Weight down">−</button><input id="w" inputmode="decimal" value="' + fmt(e.w) + '"><button data-a="wp" aria-label="Weight up">+</button></div>';
+  h += '<div class="meta"><span>' + EQUIP[e.equip] + (e.equip === 'db2' ? ' · 2×' + fmt(e.w / 2) : '') + (e.equip === 'bar' && plates(e.w) ? ' · ' + plates(e.w) : '') + '</span><span class="rest">Rest <input id="rest" aria-label="Rest seconds" inputmode="numeric" value="' + restOf(it) + '"> s <button data-a="rest30" class="sm">+30</button></span></div>';
   const hand = e.equip === 'db2' ? e.w / 2 : e.w;
   if ((e.equip === 'db' || e.equip === 'db2') && e.w > 0 && (hand > GEAR.dumbbell.max || hand < GEAR.dumbbell.min)) h += '<div class="note">Outside your dumbbells (' + fmt(GEAR.dumbbell.min) + '–' + fmt(GEAR.dumbbell.max) + ' kg)</div>';
   if (mem.length > 1) h += '<div class="note">Superset: ' + mem.map((x) => esc(x.name)).join(' + ') + '</div>';
@@ -432,10 +449,10 @@ function trainHtml() {
     const head = '<span>' + (i + 1) + '</span><span class="lt">' + lr + '</span>';
     if (i < idx) {
       const s = done[i];
-      h += '<div class="tr ok">' + head + '<span>' + fmt(s.w) + '</span><span>' + tl + '</span><input data-f="rep" data-t="' + s.t + '" inputmode="numeric" value="' + s.reps + '"><button data-a="sdel" data-t="' + s.t + '">✓</button></div>';
+      h += '<div class="tr ok">' + head + '<span>' + fmt(s.w) + '</span><span>' + tl + '</span><input data-f="rep" data-t="' + s.t + '" inputmode="numeric" value="' + s.reps + '"><button data-a="sdel" data-t="' + s.t + '" aria-label="Set done, tap to delete">✓</button></div>';
     } else if (i === idx) {
       const pre = t.r || (ls ? ls.reps : 10);
-      h += '<div class="tr next">' + head + '<span>' + fmt(e.w) + '</span><span>' + tl + '</span><input id="r" inputmode="numeric" value="' + pre + '"><button data-a="setdone" class="go">✓</button></div>';
+      h += '<div class="tr next">' + head + '<span>' + fmt(e.w) + '</span><span>' + tl + '</span><input id="r" aria-label="Reps" inputmode="numeric" value="' + pre + '"><button data-a="setdone" class="go" aria-label="Save set">✓</button></div>';
     } else {
       h += '<div class="tr off">' + head + '<span>' + fmt(e.w) + '</span><span>' + tl + '</span><span></span><span></span></div>';
     }
@@ -482,9 +499,11 @@ function detailHtml(h) {
   if (h.start && h.end) head += '<div class="muted">' + hm(h.start) + ' – ' + hm(h.end) + ' · ' + Math.round((h.end - h.start) / 60000) + ' min</div>';
   return head + ids.map((id) => {
     const ss = h.sets.filter((s) => s.id === id);
-    return '<div class="hist"><b>' + esc(id.split('|')[0]) + '</b>' + ss.map((s, i) =>
-      '<div>' + (i + 1) + ': ' + fmt(s.w) + ' kg × ' + s.reps + (s.t ? ' <span class="muted">' + hm(s.t) + '</span>' : '') + '</div>').join('') + '</div>';
-  }).join('');
+    return '<div class="hist"><b>' + esc(id.split('|')[0]) + '</b>' + ss.map((s, i) => {
+      const n = h.sets.indexOf(s);
+      return '<div class="hs"><span>' + (i + 1) + '</span><input data-f="hw" data-n="' + n + '" inputmode="decimal" aria-label="Weight" value="' + fmt(s.w) + '"><span>kg ×</span><input data-f="hr" data-n="' + n + '" inputmode="numeric" aria-label="Reps" value="' + s.reps + '"><button data-a="hsdel" data-n="' + n + '" class="sm warn" aria-label="Delete set">✕</button></div>';
+    }).join('') + '</div>';
+  }).join('') + '<p class="muted">Edits here fix the history only. Current weights and progression stay unchanged.</p><button data-a="hwdel" class="warn">Delete this workout</button>';
 }
 
 function lastDone(k) {
@@ -749,6 +768,7 @@ function finish(force) {
 }
 
 function doExport() {
+  S.lastExport = Date.now(); save();
   const blob = new Blob([JSON.stringify(S)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -765,7 +785,7 @@ $('imp').addEventListener('change', (ev) => {
       const d = JSON.parse(r.result);
       if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Not a valid backup');
       if (!confirm('Replace all current data with the backup? (' + d.history.length + ' workouts)')) return;
-      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear };
+      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear, lastExport: Date.now() };
       if (S.gear) applyGear(S.gear);
       save(); view = 'home'; render();
     } catch (e) { alert('Import failed: ' + e.message); }
@@ -825,12 +845,30 @@ document.addEventListener('click', (ev) => {
     case 'setdone': {
       saveInputs();
       const e = ex(it), reps = Math.max(0, Math.round(num($('r').value)));
+      snap();
       S.cur.sets.push({ id: it.id, w: e.w, reps, t: Date.now() });
       e.note = ''; e.reset5 = false;
-      afterSet(it); save(); render(); break;
+      afterSet(it); save(); render(); toast('Set saved.'); break;
     }
     case 'sdel':
-      if (confirm('Delete set?')) { S.cur.sets = S.cur.sets.filter((s) => String(s.t) !== b.dataset.t); save(); render(); }
+      snap(); S.cur.sets = S.cur.sets.filter((s) => String(s.t) !== b.dataset.t); save(); render(); toast('Set deleted.');
+      break;
+    case 'undo':
+      if (undoSnap && S.cur) {
+        S.cur.timers.forEach((t) => killBeeps(t.id));
+        S.cur = JSON.parse(undoSnap); undoSnap = null;
+        S.cur.timers.forEach(schedule);
+        save(); render();
+      }
+      $('toast').hidden = true; break;
+    case 't30': {
+      const t = S.cur && S.cur.timers.find((x) => x.id === b.dataset.id);
+      if (t) { killBeeps(t.id); t.end = Math.max(t.end, Date.now()) + 30000; t.rung = false; t.sounded = false; ensureAudio(); schedule(t); save(); renderTimers(); }
+      break;
+    }
+    case 'hsdel': { const h = S.history[histIdx]; if (h) { h.sets.splice(Number(b.dataset.n), 1); save(); render(); } break; }
+    case 'hwdel':
+      if (confirm('Delete this whole workout from the history? This cannot be undone.')) { S.history.splice(histIdx, 1); save(); view = 'hist'; render(); }
       break;
     case 'xtra': S.cur.xtra[it.id] = 1; render(); break;
     case 'ssask': {
@@ -887,6 +925,11 @@ $('main').addEventListener('touchend', (e) => {
   if (Math.abs(dx) > 70 && Math.abs(dy) < 50) go(S.cur.i + (dx < 0 ? 1 : -1));
 }, { passive: true });
 
+document.addEventListener('focusin', (ev) => {
+  const t = ev.target;
+  if (t.tagName === 'INPUT' && t.getAttribute('inputmode')) setTimeout(() => { try { t.select(); } catch (e) { /* ignorieren */ } }, 0);
+});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 document.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.id === 'w') { const before = t.value; saveInputs(); if (fmt(ex(items(S.cur.w)[S.cur.i]).w) !== before) render(); return; }
@@ -912,6 +955,11 @@ document.addEventListener('change', (ev) => {
     const v = Math.round(num(t.value));
     if (v > 0) S.cur.rest[items(S.cur.w)[S.cur.i].id] = v;
     save(); render(); return;
+  }
+  if (view === 'hdet' && (t.dataset.f === 'hw' || t.dataset.f === 'hr')) {
+    const s = S.history[histIdx] && S.history[histIdx].sets[Number(t.dataset.n)];
+    if (s) { if (t.dataset.f === 'hw') s.w = Math.max(0, num(t.value)); else s.reps = Math.max(0, Math.round(num(t.value))); save(); }
+    return;
   }
   if (view === 'train' && t.dataset.f === 'rep') {
     const s = S.cur.sets.find((x) => String(x.t) === t.dataset.t);
