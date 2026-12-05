@@ -18,7 +18,9 @@ const SCHEME = {
   T3a: [[3, 15]], T3b: [[3, 0]], T3c: [[3, 12]],
 };
 const REST = { S1: 240, S2: 150, T3a: 75, T3b: 150, T3c: 75 };
-const EQUIP = { bar: 'Langhantel', db: 'Kurzhantel', cable: 'Kabelzug', machine: 'Gerät', body: 'Körper' };
+const EQUIP = { bar: 'BB', db: 'DB', cable: 'CBL', machine: 'MCH', body: 'BW' };
+const TL = { S1: 'T1', S2: 'T2', T3a: 'T3a', T3b: 'T3b', T3c: 'T3c' };
+let histIdx = 0;
 const KEY = 'gzclp-v1';
 
 // ---------- Zustand ----------
@@ -33,7 +35,7 @@ function load() {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && s.ex && Array.isArray(s.history)) {
       if (!s.plan) s.plan = defaultPlan();
-      if (s.cur) { s.cur.ss = s.cur.ss || {}; s.cur.xtra = s.cur.xtra || {}; }
+      if (s.cur) { s.cur.ss = s.cur.ss || {}; s.cur.xtra = s.cur.xtra || {}; s.cur.rest = s.cur.rest || {}; }
       return s;
     }
   } catch (e) { /* leer starten */ }
@@ -44,11 +46,11 @@ function defaultPlan() {
   for (const k in PLAN) p[k] = PLAN[k].map(([name, type, step]) => ({ id: name + '|' + type, name, type, step, ss: '' }));
   return p;
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert('Saving failed: ' + e.message); } }
 
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r2 = (n) => Math.round(n * 100) / 100;
-const fmt = (n) => String(r2(n)).replace('.', ',');
+const fmt = (n) => String(r2(n));
 const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? 0 : n; };
 const today = () => new Date().toLocaleDateString('sv');
 
@@ -65,7 +67,7 @@ function ex(it) {
   if (!e.equip) e.equip = defaultEquip(it.name);
   return e;
 }
-const restOf = (it) => ex(it).rest || REST[it.type];
+const restOf = (it) => (S.cur && S.cur.rest && S.cur.rest[it.id]) || ex(it).rest || REST[it.type];
 function target(type, stage) {
   const [n, r] = SCHEME[type][SCHEME[type].length > 1 ? stage : 0];
   return { n, r };
@@ -127,8 +129,8 @@ function plates(w) { // Scheiben je Seite
     let c = Math.floor(total / 2);
     while (c > 0 && rest >= kg - 1e-9) { out.push(fmt(kg)); rest = r2(rest - kg); c--; }
   });
-  if (rest > 1e-9) return 'nicht symmetrisch ladbar, nächstes: ' + fmt(snapUp(w, 'bar')) + ' kg';
-  return out.length ? 'je Seite: ' + out.join(' + ') : 'nur Stange';
+  if (rest > 1e-9) return 'not loadable evenly, next: ' + fmt(snapUp(w, 'bar')) + ' kg';
+  return out.length ? 'per side: ' + out.join(' + ') : 'bar only';
 }
 
 // ---------- Progression ----------
@@ -154,10 +156,10 @@ function progress(it, sets) {
     if (it.type === 'S1') {
       e.w = snapNear(e.cycleBest / 1.167 * 0.85, e.equip);
       e.cycleBest = 0; e.reset5 = true;
-      e.note = 'Reset: 85 % vom 5RM (bester Satz des Zyklus, Epley). Vorschlag, bitte prüfen.';
+      e.note = 'Reset: 85 % of 5RM (best set of the cycle, Epley). Suggestion, please check.';
     } else {
       e.w = snapNear((e.ok10 || e.w) + 7.5, e.equip);
-      e.note = 'Reset: letztes 3×10-Gewicht + 7,5 kg. Vorschlag, bitte prüfen.';
+      e.note = 'Reset: last 3×10 weight + 7.5 kg. Suggestion, please check.';
     }
   }
 }
@@ -219,7 +221,7 @@ function renderTimers() {
       box.appendChild(c);
     }
     const left = Math.ceil((t.end - now) / 1000);
-    const txt = left <= 0 ? 'Fertig' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const txt = left <= 0 ? 'Done' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     const l = t.name + ' ' + txt;
     if (c.textContent !== l) c.textContent = l;
     c.classList.toggle('done', left <= 0);
@@ -262,40 +264,43 @@ function afterSet(it) {
   if (active.length) S.cur.i = idxOf(active[0]);
 }
 
-// ---------- Ansichten ----------
+// ---------- Views ----------
 function render() {
   const m = $('main'), nav = $('nav'), top = $('top');
   nav.innerHTML = '';
-  const back = '<button data-a="home" class="sm">‹ Zurück</button>';
+  const back = (to) => '<button data-a="' + to + '" class="sm">‹ Back</button>';
   if (view === 'train' && S.cur) {
-    top.innerHTML = '<h1>Workout ' + S.cur.w + '</h1><button data-a="home" class="sm">Menü</button><button data-a="finish" class="sm warn">Beenden</button>';
+    top.innerHTML = '<h1>Workout ' + S.cur.w + '</h1><button data-a="home" class="sm">Menu</button><button data-a="finish" class="sm warn">Finish</button>';
     m.innerHTML = trainHtml();
     nav.innerHTML = items(S.cur.w).map((it, i) => {
       const d = cnt(it) >= needOf(it);
       return '<button data-a="go" data-i="' + i + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok' : '') + '">' + (i + 1) + '</button>';
     }).join('');
   } else if (view === 'cfg' && !S.cur) {
-    top.innerHTML = '<h1>Konfiguration</h1>' + back;
+    top.innerHTML = '<h1>Configuration</h1>' + back('home');
     m.innerHTML = cfgHtml();
   } else if (view === 'hist') {
-    top.innerHTML = '<h1>Historie</h1>' + back;
+    top.innerHTML = '<h1>History</h1>' + back('home');
     m.innerHTML = histHtml();
+  } else if (view === 'hdet' && S.history[histIdx]) {
+    top.innerHTML = '<h1>Workout detail</h1>' + back('hist');
+    m.innerHTML = detailHtml(S.history[histIdx]);
   } else if (view === 'backup') {
-    top.innerHTML = '<h1>Backup</h1>' + back;
-    m.innerHTML = '<p class="muted">Die Daten liegen nur auf diesem Gerät (Safari und Home-Bildschirm-App haben getrennte Speicher). Regelmäßig sichern. Die Datei enthält deine Trainingsdaten, nicht ins Repo legen.</p>' +
-      '<button class="pri" data-a="export">Backup exportieren</button><button class="pri" data-a="import">Backup importieren</button>';
+    top.innerHTML = '<h1>Backup</h1>' + back('home');
+    m.innerHTML = '<p class="muted">Data lives only on this device (Safari and the Home Screen app have separate storage). Export regularly. The file contains your training data: never put it in the repo.</p>' +
+      '<button class="pri" data-a="export">Export backup</button><button class="pri" data-a="import">Import backup</button>';
   } else {
     view = 'home';
     top.innerHTML = '<h1>Training</h1>';
     let h = '';
     const fresh = !Object.keys(S.plan).some((k) => S.plan[k].some((it) => ex(it).w > 0));
-    if (fresh && !S.cur) h += '<div class="note">Erster Start: trage zuerst die Startgewichte ein.</div><button class="pri" data-a="cfg">Startgewichte eintragen</button>';
-    if (S.cur) h += '<button class="pri" data-a="resume">Training fortsetzen (' + S.cur.w + ')</button>';
+    if (fresh && !S.cur) h += '<div class="note">First start: enter your starting weights first.</div><button class="pri" data-a="cfg">Enter starting weights</button>';
+    if (S.cur) h += '<button class="pri" data-a="resume">Resume workout (' + S.cur.w + ')</button>';
     else h += '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + nextWorkout() + '</button>';
-    h += '<div class="lbl">Anderes Workout</div><div class="row">' +
+    h += '<div class="lbl">Other workout</div><div class="row">' +
       'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + k + '</button>').join('') + '</div>' +
-      (S.cur ? '' : '<button data-a="cfg">Konfiguration (Gewichte, Übungen, Pausen)</button>') +
-      '<button data-a="hist">Historie</button><button data-a="backup">Backup</button>';
+      (S.cur ? '' : '<button data-a="cfg">Configuration (weights, exercises, rests)</button>') +
+      '<button data-a="hist">History</button><button data-a="backup">Backup</button>';
     m.innerHTML = h;
   }
   renderTimers();
@@ -307,64 +312,73 @@ function trainHtml() {
   const last = lastTime(it.id);
   const idx = done.length;
   const rows = Math.max(t.n, idx) + (S.cur.xtra[it.id] ? 1 : 0);
-  const key = groupOf(it), mem = members(key);
-  let h = '<h2>' + esc(it.name) + '</h2>';
-  h += '<div>Ziel: <b>' + label(it.type, e.stage) + '</b> · Pause ' + Math.round(restOf(it) / 6) / 10 + ' min · ' + EQUIP[e.equip] + '</div>';
-  if (mem.length > 1) h += '<div class="note">Superset: ' + mem.map((x) => esc(x.name)).join(' + ') + '</div>';
-  h += '<div class="muted">' + (last ? 'Letztes Mal (' + last.date.slice(5).replace('-', '.') + '.): ' + fmt(last.sets[0].w) + ' kg' : 'Noch keine Einträge') + '</div>';
-  if (e.note) h += '<div class="note">' + e.note + '</div>';
-  if (e.reset5) h += '<details><summary class="muted">Getesteten 5RM eingeben</summary><div class="stepper gap"><input id="t5" inputmode="decimal" placeholder="5RM in kg"><button data-a="use5rm" class="sm">Übernehmen</button></div></details>';
-  h += '<div class="wline"><span class="big">' + fmt(e.w) + ' kg</span><button data-a="wtoggle" class="sm">Gewicht ändern</button></div>';
-  if (e.equip === 'bar') h += '<div class="muted">' + plates(e.w) + '</div>';
+  const mem = members(groupOf(it));
+  let h = '<div class="hl"><div><div class="nm">' + esc(it.name) + '</div><div class="big">' + fmt(e.w) + ' kg · ' + label(it.type, e.stage) + '</div></div><button data-a="wtoggle" class="sm">Change weight</button></div>';
   if (wOpen) h += '<div class="stepper"><button data-a="wm">−</button><input id="w" inputmode="decimal" value="' + fmt(e.w) + '"><button data-a="wp">+</button></div>';
-  h += '<div class="tr hd"><span>Satz</span><span>Letztes Mal</span><span>kg</span><span>Ziel</span><span>Ist</span><span></span></div>';
+  h += '<div class="meta"><span>' + EQUIP[e.equip] + (e.equip === 'bar' && plates(e.w) ? ' · ' + plates(e.w) : '') + '</span><span class="rest">Rest <input id="rest" inputmode="numeric" value="' + restOf(it) + '"> s <button data-a="rest30" class="sm">+30</button></span></div>';
+  if (mem.length > 1) h += '<div class="note">Superset: ' + mem.map((x) => esc(x.name)).join(' + ') + '</div>';
+  if (e.note) h += '<div class="note">' + e.note + '</div>';
+  if (e.reset5) h += '<details><summary class="muted">Enter tested 5RM</summary><div class="stepper gap"><input id="t5" inputmode="decimal" placeholder="5RM in kg"><button data-a="use5rm" class="sm">Apply</button></div></details>';
+  h += '<div class="tr hd"><span></span><span>Last time</span><span>kg</span><span>Goal</span><span>Reps</span><span></span></div>';
   for (let i = 0; i < rows; i++) {
-    const lr = last && last.sets[i] ? last.sets[i].reps : '–';
+    const ls = last && last.sets[i];
+    const lr = ls ? fmt(ls.w) + '×' + ls.reps : '–';
     const tl = t.r ? t.r + (isAmrap(it.type, i, t.n) ? '+' : '') : 'max';
+    const head = '<span>' + (i + 1) + '</span><span class="lt">' + lr + '</span>';
     if (i < idx) {
       const s = done[i];
-      h += '<div class="tr ok"><span>' + (i + 1) + '</span><span>' + lr + '</span><span>' + fmt(s.w) + '</span><span>' + tl + '</span><input data-f="rep" data-t="' + s.t + '" inputmode="numeric" value="' + s.reps + '"><button data-a="sdel" data-t="' + s.t + '" class="sm">✓</button></div>';
+      h += '<div class="tr ok">' + head + '<span>' + fmt(s.w) + '</span><span>' + tl + '</span><input data-f="rep" data-t="' + s.t + '" inputmode="numeric" value="' + s.reps + '"><button data-a="sdel" data-t="' + s.t + '">✓</button></div>';
     } else if (i === idx) {
-      const pre = t.r || (last && last.sets[i] ? last.sets[i].reps : 10);
-      h += '<div class="tr next"><span>' + (i + 1) + '</span><span>' + lr + '</span><span>' + fmt(e.w) + '</span><span>' + tl + '</span><input id="r" inputmode="numeric" value="' + pre + '"><button data-a="setdone" class="sm go">✓</button></div>';
+      const pre = t.r || (ls ? ls.reps : 10);
+      h += '<div class="tr next">' + head + '<span>' + fmt(e.w) + '</span><span>' + tl + '</span><input id="r" inputmode="numeric" value="' + pre + '"><button data-a="setdone" class="go">✓</button></div>';
     } else {
-      h += '<div class="tr off"><span>' + (i + 1) + '</span><span>' + lr + '</span><span>' + fmt(e.w) + '</span><span>' + tl + '</span><span></span><span></span></div>';
+      h += '<div class="tr off">' + head + '<span>' + fmt(e.w) + '</span><span>' + tl + '</span><span></span><span></span></div>';
     }
   }
-  if (idx >= rows) h += '<button data-a="xtra">+ Zusatzsatz</button>';
-  h += mem.length > 1 ? '<button data-a="ssoff" class="sm">Aus Superset lösen</button>' : '<button data-a="ssask" class="sm">Superset mit … starten</button>';
-  h += '<div class="row"><button data-a="prev">‹ Vorige</button><button data-a="next">Nächste ›</button></div>';
+  h += '<div class="row">' + (idx >= rows ? '<button data-a="xtra" class="sm">+ Extra set</button>' : '') +
+    (mem.length > 1 ? '<button data-a="ssoff" class="sm">Leave superset</button>' : '<button data-a="ssask" class="sm">Start superset…</button>') + '</div>';
   return h;
 }
 
 function cfgHtml() {
   const types = Object.keys(SCHEME);
   let h = '<div class="row">' + 'ABCD'.split('').map((x) => '<button data-a="cfgk" data-k="' + x + '" class="' + (x === cfgK ? 'on' : '') + '">' + x + '</button>').join('') + '</div>';
-  h += '<div class="muted">Typ: S1 = 5×3+/6×2+/10×1+, S2 = 3×10/8/6, T3a = 3×15+, T3b = 3×max, T3c = 3×12. Gewicht, Gerät, Schritt und Pause gelten für die Übung in allen Workouts. SS = gleiche Zahl bildet ein Superset.</div>';
-  h += '<div class="tw"><table><thead><tr><th>Übung</th><th>Gerät</th><th>Typ</th><th>kg</th><th>Schr.</th><th>Pause s</th><th>SS</th><th></th></tr></thead><tbody>';
+  h += '<div class="muted">T1 = 5×3+ / 6×2+ / 10×1+, T2 = 3×10 / 8 / 6, T3a = 3×15+, T3b = 3×max, T3c = 3×12. Equipment: BB barbell, DB dumbbell, CBL cable, MCH machine, BW bodyweight. Weight, equipment, step and rest apply to the exercise in all workouts. Same SS number = superset.</div>';
+  h += '<div class="tw"><table><thead><tr><th>Exercise</th><th>Eq.</th><th>Type</th><th>kg</th><th>Step</th><th>Rest s</th><th>SS</th><th></th></tr></thead><tbody>';
   S.plan[cfgK].forEach((it, i) => {
     const e = ex(it), d = ' data-i="' + i + '" data-f=';
     const opt = (list, cur, lab) => list.map((v) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + (lab ? lab[v] : v) + '</option>').join('');
     h += '<tr><td><input class="txt"' + d + '"name" value="' + esc(it.name) + '"></td>' +
       '<td><select' + d + '"equip">' + opt(Object.keys(EQUIP), e.equip, EQUIP) + '</select></td>' +
-      '<td><select' + d + '"type">' + opt(types, it.type) + '</select></td>' +
+      '<td><select' + d + '"type">' + opt(types, it.type, TL) + '</select></td>' +
       '<td><input' + d + '"w" inputmode="decimal" value="' + fmt(e.w) + '"></td>' +
       '<td><input' + d + '"step" inputmode="decimal" value="' + fmt(e.step) + '"></td>' +
       '<td><input' + d + '"rest" inputmode="numeric" value="' + restOf(it) + '"></td>' +
       '<td><select' + d + '"ss">' + opt(['', 1, 2, 3, 4], it.ss || '', { '': '–', 1: '1', 2: '2', 3: '3', 4: '4' }) + '</select></td>' +
       '<td class="act"><button data-a="cup" data-i="' + i + '" class="sm">▲</button><button data-a="cdn" data-i="' + i + '" class="sm">▼</button><button data-a="cdel" data-i="' + i + '" class="sm warn">✕</button></td></tr>';
   });
-  return h + '</tbody></table></div><button data-a="cadd">+ Übung hinzufügen</button><button data-a="creset" class="warn">Alles neu: Standardplan, Gewichte 0</button>';
+  return h + '</tbody></table></div><button data-a="cadd">+ Add exercise</button><button data-a="creset" class="warn">Start over: default plan, weights 0</button>';
 }
 
+const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
 function histHtml() {
-  if (!S.history.length) return '<p class="muted">Noch keine Einträge.</p>';
-  return S.history.slice().reverse().map((h) => {
-    const ids = [...new Set(h.sets.map((s) => s.id))];
-    return '<div class="hist"><b>' + h.date + ' · Workout ' + h.w + '</b>' + ids.map((id) => {
-      const ss = h.sets.filter((s) => s.id === id);
-      return '<div>' + esc(id.split('|')[0]) + ': ' + fmt(ss[0].w) + ' kg · ' + ss.map((s) => s.reps).join(', ') + '</div>';
-    }).join('') + '</div>';
+  if (!S.history.length) return '<p class="muted">No entries yet.</p>';
+  return S.history.map((h, i) => {
+    const n = new Set(h.sets.map((s) => s.id)).size;
+    const dur = h.start && h.end ? ' · ' + Math.round((h.end - h.start) / 60000) + ' min' : '';
+    return '<button class="hrow" data-a="hdet" data-i="' + i + '"><b>' + h.date + '</b> · Workout ' + h.w + '<br><span class="muted">' + n + ' exercises, ' + h.sets.length + ' sets' + dur + '</span></button>';
+  }).reverse().join('');
+}
+
+function detailHtml(h) {
+  const ids = [...new Set(h.sets.map((s) => s.id))];
+  let head = '<h2>' + h.date + ' · Workout ' + h.w + '</h2>';
+  if (h.start && h.end) head += '<div class="muted">' + hm(h.start) + ' – ' + hm(h.end) + ' · ' + Math.round((h.end - h.start) / 60000) + ' min</div>';
+  return head + ids.map((id) => {
+    const ss = h.sets.filter((s) => s.id === id);
+    return '<div class="hist"><b>' + esc(id.split('|')[0]) + '</b>' + ss.map((s, i) =>
+      '<div>' + (i + 1) + ': ' + fmt(s.w) + ' kg × ' + s.reps + (s.t ? ' <span class="muted">' + hm(s.t) + '</span>' : '') + '</div>').join('') + '</div>';
   }).join('');
 }
 
@@ -388,19 +402,19 @@ function missing() {
   const out = [];
   items(S.cur.w).forEach((it) => {
     const n = needOf(it), d = cnt(it);
-    if (d < n) out.push(esc(it.name) + ': ' + d + '/' + n + ' Sätze');
+    if (d < n) out.push(esc(it.name) + ': ' + d + '/' + n + ' sets');
   });
   return out;
 }
 function finish(force) {
   saveInputs();
   if (!S.cur.sets.length) {
-    showModal('<b>Kein Satz eingetragen.</b><button data-a="discard" class="warn">Training verwerfen</button><button data-a="close">Zurück</button>');
+    showModal('<b>No set logged.</b><button data-a="discard" class="warn">Discard workout</button><button data-a="close">Back</button>');
     return;
   }
   const miss = missing();
   if (miss.length && !force) {
-    showModal('<b>Es fehlen Einträge:</b><div>' + miss.join('<br>') + '</div><button data-a="close" class="pri">Zurück zum Training</button><button data-a="finish2" class="warn">Trotzdem beenden</button>');
+    showModal('<b>Missing entries:</b><div>' + miss.join('<br>') + '</div><button data-a="close" class="pri">Back to workout</button><button data-a="finish2" class="warn">Finish anyway</button>');
     return;
   }
   items(S.cur.w).forEach((it) => {
@@ -408,7 +422,7 @@ function finish(force) {
     if (sets.length >= needOf(it)) progress(it, sets);
   });
   S.cur.timers.forEach((t) => killBeeps(t.id));
-  S.history.push({ date: S.cur.date, w: S.cur.w, sets: S.cur.sets.map(({ id, w, reps }) => ({ id, w, reps })) });
+  S.history.push({ date: S.cur.date, w: S.cur.w, start: S.cur.start, end: Date.now(), sets: S.cur.sets.map(({ id, w, reps, t }) => ({ id, w, reps, t })) });
   S.cur = null; view = 'home'; wOpen = false; save(); hideModal(); syncWake(); render();
 }
 
@@ -427,11 +441,11 @@ $('imp').addEventListener('change', (ev) => {
   r.onload = () => {
     try {
       const d = JSON.parse(r.result);
-      if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Kein gültiges Backup');
-      if (!confirm('Alle aktuellen Daten durch das Backup ersetzen? (' + d.history.length + ' Trainings)')) return;
+      if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Not a valid backup');
+      if (!confirm('Replace all current data with the backup? (' + d.history.length + ' workouts)')) return;
       S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan() };
       save(); view = 'home'; render();
-    } catch (e) { alert('Import fehlgeschlagen: ' + e.message); }
+    } catch (e) { alert('Import failed: ' + e.message); }
   };
   r.readAsText(f);
   ev.target.value = '';
@@ -445,12 +459,14 @@ document.addEventListener('click', (ev) => {
   switch (a) {
     case 'home': saveInputs(); view = 'home'; render(); break;
     case 'hist': view = 'hist'; render(); break;
+    case 'hdet': histIdx = Number(b.dataset.i); view = 'hdet'; render(); break;
+    case 'rest30': S.cur.rest[it.id] = restOf(it) + 30; save(); render(); break;
     case 'backup': view = 'backup'; render(); break;
     case 'export': doExport(); break;
     case 'import': $('imp').click(); break;
     case 'resume': view = 'train'; syncWake(); render(); break;
     case 'start':
-      S.cur = { w: b.dataset.w, date: today(), i: 0, sets: [], timers: [], ss: {}, xtra: {} };
+      S.cur = { w: b.dataset.w, date: today(), start: Date.now(), i: 0, sets: [], timers: [], ss: {}, xtra: {}, rest: {} };
       view = 'train'; wOpen = false; save(); syncWake(); render(); break;
     case 'go': go(Number(b.dataset.i)); break;
     case 'prev': go(S.cur.i - 1); break;
@@ -474,12 +490,12 @@ document.addEventListener('click', (ev) => {
       afterSet(it); save(); render(); break;
     }
     case 'sdel':
-      if (confirm('Satz löschen?')) { S.cur.sets = S.cur.sets.filter((s) => String(s.t) !== b.dataset.t); save(); render(); }
+      if (confirm('Delete set?')) { S.cur.sets = S.cur.sets.filter((s) => String(s.t) !== b.dataset.t); save(); render(); }
       break;
     case 'xtra': S.cur.xtra[it.id] = 1; render(); break;
     case 'ssask': {
       const others = items(S.cur.w).filter((x) => x.id !== it.id && !groupOf(x));
-      showModal('<b>Superset mit welcher Übung?</b>' + others.map((x) => '<button data-a="ssadd" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') + '<button data-a="close">Abbrechen</button>');
+      showModal('<b>Superset with which exercise?</b>' + others.map((x) => '<button data-a="ssadd" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') + '<button data-a="close">Cancel</button>');
       break;
     }
     case 'ssadd': {
@@ -502,15 +518,15 @@ document.addEventListener('click', (ev) => {
     }
     case 'cfg': view = 'cfg'; render(); break;
     case 'cfgk': cfgK = b.dataset.k; render(); break;
-    case 'cadd': S.plan[cfgK].push({ id: 'Neue Übung|T3c', name: 'Neue Übung', type: 'T3c', step: 2.5, ss: '' }); save(); render(); break;
-    case 'cdel': if (confirm('Übung aus dem Workout entfernen?')) { S.plan[cfgK].splice(Number(b.dataset.i), 1); save(); render(); } break;
+    case 'cadd': S.plan[cfgK].push({ id: 'New exercise|T3c', name: 'New exercise', type: 'T3c', step: 2.5, ss: '' }); save(); render(); break;
+    case 'cdel': if (confirm('Remove exercise from workout?')) { S.plan[cfgK].splice(Number(b.dataset.i), 1); save(); render(); } break;
     case 'cup': case 'cdn': {
       const i = Number(b.dataset.i), j = a === 'cup' ? i - 1 : i + 1, l = S.plan[cfgK];
       if (j >= 0 && j < l.length) { [l[i], l[j]] = [l[j], l[i]]; save(); render(); }
       break;
     }
     case 'creset':
-      if (confirm('Plan, Gewichte und Fortschritt komplett zurücksetzen? Die Historie bleibt.')) { S.plan = defaultPlan(); S.ex = {}; save(); render(); }
+      if (confirm('Reset plan, weights and progress completely? History is kept.')) { S.plan = defaultPlan(); S.ex = {}; save(); render(); }
       break;
     case 'finish': finish(false); break;
     case 'finish2': finish(true); break;
@@ -534,6 +550,11 @@ $('main').addEventListener('touchend', (e) => {
 document.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.id === 'w') { const before = t.value; saveInputs(); if (fmt(ex(items(S.cur.w)[S.cur.i]).w) !== before) render(); return; }
+  if (view === 'train' && t.id === 'rest') {
+    const v = Math.round(num(t.value));
+    if (v > 0) S.cur.rest[items(S.cur.w)[S.cur.i].id] = v;
+    save(); render(); return;
+  }
   if (view === 'train' && t.dataset.f === 'rep') {
     const s = S.cur.sets.find((x) => String(x.t) === t.dataset.t);
     if (s) { s.reps = Math.max(0, Math.round(num(t.value))); save(); }

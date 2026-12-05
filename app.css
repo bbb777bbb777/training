@@ -57,7 +57,7 @@ input.txt { font-size: 18px; text-align: left; padding: 0 12px; }
 @keyframes flash { 50% { background: #fff; } }
 .wline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wline .big { font-size: 40px; font-weight: 800; }
-.tr { display: grid; grid-template-columns: 34px 1fr 52px 40px 64px 52px; gap: 6px; align-items: center; text-align: center; padding: 4px 0; font-size: 18px; }
+.tr { display: grid; gap: 6px; align-items: center; text-align: center; padding: 4px 0; font-size: 18px; }
 .tr.hd { color: #999; font-size: 13px; padding: 0; }
 .tr.off { color: #666; }
 .tr input { min-height: 48px; font-size: 22px; padding: 0; border-radius: 10px; }
@@ -76,3 +76,29 @@ td:nth-child(3) select, td:nth-child(7) select { min-width: 58px; }
 td:nth-child(4) input, td:nth-child(5) input, td:nth-child(6) input { min-width: 58px; }
 td.act { white-space: nowrap; }
 td.act button { min-height: 42px; width: 42px; padding: 0; }
+
+/* compact training screen */
+#top { padding: 4px 10px; }
+#top h1 { font-size: 18px; }
+#top button { min-height: 38px; }
+main { padding: 6px 10px; gap: 6px; }
+nav { padding: 4px 10px 8px; }
+nav button { min-height: 44px; }
+.hl { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hl .nm { font-size: 24px; font-weight: 700; line-height: 1.15; }
+.hl .big { font-size: 26px; font-weight: 800; color: #5fd68a; }
+.meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px; color: #999; }
+.meta .rest { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.meta input { width: 60px; min-height: 38px; font-size: 18px; padding: 0; border-radius: 10px; }
+.meta button { min-height: 38px; padding: 0 10px; }
+.tr { grid-template-columns: 22px 1fr 46px 34px 54px 46px; gap: 5px; padding: 2px 0; font-size: 17px; }
+.tr .lt { background: #141414; border-radius: 8px; padding: 9px 0; color: #aaa; }
+.tr input { min-height: 42px; font-size: 20px; }
+.tr button { min-height: 42px; }
+.tr.hd { margin-top: 2px; }
+.tr.ok input { color: #777; background: #0b0b0b; border-color: #222; }
+.tr.ok button { background: #262626; color: #777; }
+.tr.ok span { color: #777; }
+.tr.next button.go { background: #2ea84f; color: #fff; font-size: 22px; font-weight: 700; }
+.tr.next { background: none; outline: 1px solid #2ea84f; border-radius: 10px; }
+.hrow { text-align: left; min-height: 60px; padding: 8px 14px; line-height: 1.3; }
