@@ -24,7 +24,7 @@ let histIdx = 0;
 const WN = { A: 'A1', B: 'B1', C: 'A2', D: 'B2' };
 const THEMES = ['auto', 'day', 'night'];
 const KEY = 'gzclp-v1';
-let loadsCache = null;
+let loadsCache = {};
 let statId = '';
 
 // ---------- Zustand ----------
@@ -47,19 +47,19 @@ function load() {
   return { v: 1, ex: {}, history: [], cur: null, plan: defaultPlan() };
 }
 function applyGear(g) {
-  Object.keys(g).forEach((k) => { GEAR[k] = g[k]; });
-  loadsCache = null;
+  Object.keys(g).forEach((k) => { GEAR[k] = Object.assign({}, GEAR[k], g[k]); });
+  loadsCache = {};
 }
 function defaultPlan() {
   const p = {};
   for (const k in PLAN) p[k] = PLAN[k].map(([name, type, step]) => ({ id: name + '|' + type, name, type, step, ss: '' }));
   return p;
 }
-function saveGear() { loadsCache = null; S.gear = JSON.parse(JSON.stringify(GEAR)); save(); }
+function saveGear() { loadsCache = {}; S.gear = JSON.parse(JSON.stringify(GEAR)); save(); }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert('Saving failed: ' + e.message); } }
 
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const r2 = (n) => Math.round(n * 100) / 100;
+const r2 = (n) => Math.round(n * 1000) / 1000;
 const fmt = (n) => String(r2(n));
 const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? 0 : n; };
 const today = () => new Date().toLocaleDateString('sv');
@@ -102,34 +102,49 @@ function nextWorkout() {
 
 // ---------- Gewichte, Scheiben ----------
 function barLoads() { // alle symmetrisch ladbaren Gewichte (Summen in 0,5 kg gerechnet)
-  if (loadsCache) return loadsCache;
+  if (loadsCache.bar) return loadsCache.bar;
   let sums = new Set([0]);
   GEAR.bar.plates.forEach(([kg, total]) => {
     const per = Math.floor(total / 2), u = Math.round(kg * 2);
     for (let c = 0; c < per; c++) sums = new Set([...sums, ...[...sums].map((s) => s + u)]);
   });
-  loadsCache = [...sums].sort((a, b) => a - b).map((s) => GEAR.bar.weight + s / 2 * 2);
-  return loadsCache;
+  loadsCache.bar = [...sums].sort((a, b) => a - b).map((s) => GEAR.bar.weight + s);
+  return loadsCache.bar;
+}
+function loadsOf(eq) { // Liste ladbarer Gewichte oder null (= nicht runden)
+  if (eq === 'bar') return barLoads();
+  if ((eq === 'cable' || eq === 'machine') && GEAR[eq].stack.length) {
+    if (!loadsCache[eq]) {
+      let ext = new Set([0]);
+      GEAR[eq].extras.forEach(([kg, n]) => { for (let c = 0; c < n; c++) ext = new Set([...ext, ...[...ext].map((x) => r2(x + kg))]); });
+      const all = new Set();
+      GEAR[eq].stack.forEach((b) => ext.forEach((x) => all.add(r2(b + x))));
+      loadsCache[eq] = [...all].sort((a, b) => a - b);
+    }
+    return loadsCache[eq];
+  }
+  return null;
 }
 function snapUp(w, eq) {
-  if (eq === 'bar') { const L = barLoads(); return L.find((x) => x >= w - 1e-9) || w; }
-  const g = eq === 'db' ? GEAR.dumbbell.step : eq === 'cable' || eq === 'machine' ? GEAR[eq].step : 0;
-  return g > 0 ? r2(Math.ceil(w / g - 1e-9) * g) : w;
+  const L = loadsOf(eq);
+  if (L) return L.find((x) => x >= w - 1e-9) || w;
+  if (eq === 'db') { const g = GEAR.dumbbell.step; return r2(Math.ceil(w / g - 1e-9) * g); }
+  return w;
 }
 function snapNear(w, eq) {
-  if (eq === 'bar') { const L = barLoads(); return L.reduce((b, x) => (Math.abs(x - w) < Math.abs(b - w) ? x : b), L[0]); }
-  const g = eq === 'db' ? GEAR.dumbbell.step : (eq === 'cable' || eq === 'machine') && GEAR[eq].step > 0 ? GEAR[eq].step : 2.5;
+  const L = loadsOf(eq);
+  if (L) return L.reduce((b, x) => (Math.abs(x - w) < Math.abs(b - w) ? x : b), L[0]);
+  const g = eq === 'db' ? GEAR.dumbbell.step : 2.5;
   return Math.max(0, r2(Math.round(w / g) * g));
 }
 function nextW(w, eq, step, dir) {
-  if (eq === 'bar') {
-    const L = barLoads();
+  const L = loadsOf(eq);
+  if (L) {
     if (dir > 0) { const x = L.find((v) => v > w + 1e-9); return x === undefined ? w : x; }
     const r = L.filter((v) => v < w - 1e-9);
     return r.length ? r[r.length - 1] : w;
   }
-  const gs = eq === 'cable' || eq === 'machine' ? GEAR[eq].step : 0;
-  return Math.max(0, r2(w + dir * (eq === 'db' ? GEAR.dumbbell.step : gs > 0 ? gs : step)));
+  return Math.max(0, r2(w + dir * (eq === 'db' ? GEAR.dumbbell.step : step)));
 }
 function plates(w) { // Scheiben je Seite
   let rest = (w - GEAR.bar.weight) / 2;
@@ -291,6 +306,9 @@ function render() {
     nav.innerHTML = items(S.cur.w).map((it, i) => {
       const d = cnt(it) >= needOf(it), g = groupOf(it);
       return '<button data-a="go" data-i="' + i + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : '') + (g ? 'gm g' + (gk.indexOf(g) % 4) : '') + '">' + (i + 1) + '</button>';
+    }).join('') + groupKeys().map((g, gi) => {
+      const ix = items(S.cur.w).map((x, i) => (groupOf(x) === g ? i : -1)).filter((i) => i >= 0);
+      return ix.length < 2 ? '' : '<span class="br g' + (gi % 4) + ' cs' + (ix[0] + 1) + ' ce' + (ix[ix.length - 1] + 2) + ' r' + (gi + 2) + '"></span>';
     }).join('');
   } else if (view === 'cfg' && !S.cur) {
     top.innerHTML = '<h1>Configuration</h1>' + back('home');
@@ -346,6 +364,7 @@ function trainHtml() {
   let h = '<div class="hl"><div><div class="nm">' + esc(it.name) + '</div><div class="big">' + fmt(e.w) + ' kg · ' + label(it.type, e.stage) + '</div></div><button data-a="wtoggle" class="sm">Change weight</button></div>';
   if (wOpen) h += '<div class="stepper"><button data-a="wm">−</button><input id="w" inputmode="decimal" value="' + fmt(e.w) + '"><button data-a="wp">+</button></div>';
   h += '<div class="meta"><span>' + EQUIP[e.equip] + (e.equip === 'bar' && plates(e.w) ? ' · ' + plates(e.w) : '') + '</span><span class="rest">Rest <input id="rest" inputmode="numeric" value="' + restOf(it) + '"> s <button data-a="rest30" class="sm">+30</button></span></div>';
+  if (e.equip === 'db' && e.w > 0 && (e.w > GEAR.dumbbell.max || e.w < GEAR.dumbbell.min)) h += '<div class="note">Outside your dumbbells (' + fmt(GEAR.dumbbell.min) + '–' + fmt(GEAR.dumbbell.max) + ' kg)</div>';
   if (mem.length > 1) h += '<div class="note">Superset: ' + mem.map((x) => esc(x.name)).join(' + ') + '</div>';
   if (e.note) h += '<div class="note">' + e.note + '</div>';
   if (e.reset5) h += '<details><summary class="muted">Enter tested 5RM</summary><div class="stepper gap"><input id="t5" inputmode="decimal" placeholder="5RM in kg"><button data-a="use5rm" class="sm">Apply</button></div></details>';
@@ -430,9 +449,15 @@ function gearHtml() {
     h += '<div class="gl"><input data-g="pk" data-i="' + i + '" inputmode="decimal" value="' + fmt(p[0]) + '"><span>kg ×</span><input data-g="pn" data-i="' + i + '" inputmode="numeric" value="' + p[1] + '"><button data-a="gdel" data-i="' + i + '" class="sm warn">✕</button></div>';
   });
   h += '<button data-a="gadd" class="sm">+ Add plate</button>';
-  h += '<div class="gl"><span>Dumbbell step (kg)</span><input data-g="db" inputmode="decimal" value="' + fmt(GEAR.dumbbell.step) + '"></div>';
-  h += '<div class="gl"><span>Cable stack step (0 = off)</span><input data-g="cable" inputmode="decimal" value="' + fmt(GEAR.cable.step) + '"></div>';
-  h += '<div class="gl"><span>Machine stack step (0 = off)</span><input data-g="machine" inputmode="decimal" value="' + fmt(GEAR.machine.step) + '"></div>';
+  h += '<div class="lbl">Dumbbells (per hand)</div><div class="gl"><span>Lightest / heaviest / step</span><input data-g="dbmin" inputmode="decimal" value="' + fmt(GEAR.dumbbell.min) + '"><input data-g="dbmax" inputmode="decimal" value="' + fmt(GEAR.dumbbell.max) + '"><input data-g="dbstep" inputmode="decimal" value="' + fmt(GEAR.dumbbell.step) + '"></div>';
+  ['cable', 'machine'].forEach((k) => {
+    h += '<div class="lbl">' + (k === 'cable' ? 'Cable stack' : 'Machine stack (leg curl)') + '</div>' +
+      '<div class="muted">Stack weights in kg, comma separated (empty = no rounding).</div>' +
+      '<input class="txt" data-g="stack" data-k="' + k + '" value="' + GEAR[k].stack.map(fmt).join(', ') + '">' +
+      '<button data-a="ggen" data-k="' + k + '" class="sm">Generate min, max, step…</button>' +
+      '<div class="muted">Add-on weights as kg×max count, e.g. 0.625×2</div>' +
+      '<input class="txt" data-g="extras" data-k="' + k + '" value="' + GEAR[k].extras.map((e) => fmt(e[0]) + '×' + e[1]).join(', ') + '">';
+  });
   h += '<div class="muted">Loadable with the bar: ' + barLoads().filter((x) => x <= 120).map(fmt).join(', ') + ' …</div>';
   return h;
 }
@@ -508,16 +533,18 @@ function spark(pts) {
 
 function statsHtml() {
   const ids = allIds();
-  const tabs = [['main', 'Main lifts'], ['acc', 'Accessories'], ['mus', 'Muscles'], ['ex', 'Exercise']];
+  const tabs = [['main', 'Overview'], ['acc', 'Accessories'], ['mus', 'Muscles'], ['ex', 'Detail']];
   let h = '<div class="row tabs">' + tabs.map((t) => '<button class="sm' + (t[0] === stTab ? ' on' : '') + '" data-a="sttab" data-k="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
   if (!ids.length) return h + '<p class="muted">No data yet.</p>';
   chartOpt = {};
   if (stTab === 'main') {
-    const mains = ids.filter((id) => id.endsWith('|S1'));
-    chartSeries = mains.map((id) => ({ name: id.split('|')[0], pts: statData(id).pts }));
-    h += '<div class="muted">Estimated 1RM (kg) of the best set per workout, T1 lifts.</div><div class="legend">' + chartSeries.map((s, i) => '<span class="c' + i + '">' + esc(s.name) + '</span>').join('') + '</div>' +
-      '<canvas id="ch" class="chart"></canvas>' + (mains.length ? '' : '<p class="muted">No T1 data yet.</p>');
+    const cand = ids.filter((id) => id.endsWith('|S1') || id.endsWith('|S2'));
+    const sel = S.statSel || mainDefault();
+    chartSeries = cand.filter((id) => sel.includes(id)).map((id) => ({ name: id.split('|')[0], ci: cand.indexOf(id), pts: statData(id).pts }));
     chartOpt = { last: true };
+    h += '<div class="card2"><div class="lbl">Last workout</div>' + summaryHtml(S.history.length - 1) + '</div>';
+    h += '<div class="muted">Estimated 1RM (kg), best set per workout. Tick what to show.</div><canvas id="ch" class="chart"></canvas>';
+    h += cand.map((id, i) => '<label class="chk"><input type="checkbox" data-f="stchk" data-id="' + esc(id) + '"' + (sel.includes(id) ? ' checked' : '') + '><span class="dot c' + (i % 5) + '"></span>' + esc(id.split('|')[0]) + ' <small>' + (id.endsWith('S1') ? 'T1' : 'T2') + '</small></label>').join('');
   } else if (stTab === 'acc') {
     chartSeries = [];
     const rows = ids.filter((id) => !id.endsWith('|S1')).map((id) => ({ id, d: statData(id) }));
@@ -572,7 +599,7 @@ function drawChart() {
   const fd = new Date(t0).toLocaleDateString('sv').slice(5), ld = new Date(t1).toLocaleDateString('sv').slice(5);
   c.textAlign = 'left'; c.fillText(fd, L, H - 6); c.textAlign = 'right'; c.fillText(ld, W - R, H - 6);
   ser.forEach((s, si) => {
-    const color = col('--c' + (si % 5)), n = s.pts.length;
+    const color = col('--c' + ((s.ci !== undefined ? s.ci : si) % 5)), n = s.pts.length;
     c.strokeStyle = color; c.fillStyle = color; c.lineWidth = 2; c.beginPath();
     s.pts.forEach((p, i) => { const x = X(p, i, n), y = Y(p.y); if (i) c.lineTo(x, y); else c.moveTo(x, y); });
     c.stroke();
@@ -584,6 +611,41 @@ function drawChart() {
     });
   });
 }
+
+function metric(ss, type) {
+  if (type === 'S1' || type === 'S2') return Math.max(...ss.map((s) => s.w * (1 + s.reps / 30)));
+  const v = ss.reduce((a, s) => a + s.w * s.reps, 0);
+  return v > 0 ? v : ss.reduce((a, s) => a + s.reps, 0);
+}
+function compare(n) {
+  const cur = S.history[n];
+  let prev = null;
+  for (let i = n - 1; i >= 0; i--) if (S.history[i].w === cur.w) { prev = S.history[i]; break; }
+  const ids = [...new Set(cur.sets.map((s) => s.id))];
+  const rows = ids.map((id) => {
+    const a = cur.sets.filter((s) => s.id === id), b = prev ? prev.sets.filter((s) => s.id === id) : [];
+    if (!b.length) return { id, state: 'new' };
+    const m0 = metric(b, id.split('|')[1]), d = m0 ? (metric(a, id.split('|')[1]) / m0 - 1) * 100 : 0;
+    return { id, d, state: d > 1.5 ? 'up' : d < -1.5 ? 'down' : 'same' };
+  });
+  const st = rows.map((r) => r.state).filter((x) => x !== 'new');
+  const up = st.includes('up'), dn = st.includes('down');
+  return { rows, prev, overall: !st.length ? 'first' : up && dn ? 'mixed' : up ? 'up' : dn ? 'down' : 'same' };
+}
+const VERDICT = { up: '↑ Up: better than last time', same: '= Same as last time', down: '↓ Down: below last time', mixed: '↕ Mixed: some up, some down', first: 'First time, nothing to compare yet' };
+function summaryHtml(n) {
+  const h = S.history[n], c = compare(n);
+  let out = '<b>' + WN[h.w] + ' · ' + h.date + '</b><div class="verdict ' + c.overall + '">' + VERDICT[c.overall] + '</div>';
+  if (c.prev) out += '<div class="muted">vs ' + WN[h.w] + ' on ' + c.prev.date + '</div>';
+  out += c.rows.map((r) => {
+    const it = S.plan[h.w].find((x) => x.id === r.id), e = it ? ex(it) : null;
+    const arrow = r.state === 'up' ? '↑' : r.state === 'down' ? '↓' : r.state === 'same' ? '=' : '•';
+    return '<div class="srow"><span class="ar ' + r.state + '">' + arrow + '</span><span class="sn">' + esc(r.id.split('|')[0]) + (r.d !== undefined ? ' <small>' + chgTxt(Math.round(r.d)) + '</small>' : '') + '</span>' +
+      (e ? '<span class="nx">next ' + fmt(e.w) + ' kg · ' + label(it.type, e.stage) + '</span>' : '') + '</div>';
+  }).join('');
+  return out;
+}
+function mainDefault() { return allIds().filter((id) => id.endsWith('|S1')); }
 
 function showModal(html) { $('modal').innerHTML = '<div>' + html + '</div>'; $('modal').hidden = false; }
 function hideModal() { $('modal').hidden = true; }
@@ -627,6 +689,7 @@ function finish(force) {
   S.cur.timers.forEach((t) => killBeeps(t.id));
   S.history.push({ date: S.cur.date, w: S.cur.w, start: S.cur.start, end: Date.now(), sets: S.cur.sets.map(({ id, w, reps, t }) => ({ id, w, reps, t })) });
   S.cur = null; view = 'home'; wOpen = false; save(); hideModal(); syncWake(); render();
+  showModal('<div class="sum">' + summaryHtml(S.history.length - 1) + '</div><button data-a="close" class="pri">OK</button>');
 }
 
 function doExport() {
@@ -668,6 +731,14 @@ document.addEventListener('click', (ev) => {
     case 'mgrp': mGroup = b.dataset.g; render(); break;
     case 'gear': view = 'gear'; render(); break;
     case 'stats': view = 'stats'; render(); break;
+    case 'ggen': {
+      const v = (prompt('Stack: min, max, step (e.g. 5, 100, 5)', '5, 100, 5') || '').split(/[\s,;]+/).map(num);
+      if (v.length >= 3 && v[2] > 0 && v[1] >= v[0]) {
+        const L = []; for (let x = v[0]; x <= v[1] + 1e-9; x += v[2]) L.push(r2(x));
+        GEAR[b.dataset.k].stack = L; saveGear(); render();
+      }
+      break;
+    }
     case 'gadd': GEAR.bar.plates.push([1, 2]); saveGear(); render(); break;
     case 'gdel': GEAR.bar.plates.splice(Number(b.dataset.i), 1); saveGear(); render(); break;
     case 'hist': view = 'hist'; render(); break;
@@ -768,9 +839,17 @@ document.addEventListener('change', (ev) => {
     if (k === 'bar') GEAR.bar.weight = v;
     else if (k === 'pk') { if (v > 0) GEAR.bar.plates[i][0] = v; }
     else if (k === 'pn') GEAR.bar.plates[i][1] = Math.round(v);
-    else if (k === 'db') { if (v > 0) GEAR.dumbbell.step = v; }
-    else GEAR[k].step = v;
+    else if (k === 'dbmin') GEAR.dumbbell.min = v;
+    else if (k === 'dbmax') GEAR.dumbbell.max = v;
+    else if (k === 'dbstep') { if (v > 0) GEAR.dumbbell.step = v; }
+    else if (k === 'stack') GEAR[t.dataset.k].stack = [...new Set(t.value.split(/[\s,;]+/).map(num).filter((x) => x > 0))].sort((a, b) => a - b);
+    else if (k === 'extras') GEAR[t.dataset.k].extras = [...t.value.matchAll(/([\d.,]+)\s*[x×*]?\s*(\d*)/g)].map((m) => [num(m[1]), Math.max(1, parseInt(m[2], 10) || 1)]).filter((e) => e[0] > 0);
     saveGear(); render(); return;
+  }
+  if (t.dataset.f === 'stchk') {
+    const sel = new Set(S.statSel || mainDefault());
+    if (t.checked) sel.add(t.dataset.id); else sel.delete(t.dataset.id);
+    S.statSel = [...sel]; save(); render(); return;
   }
   if (view === 'train' && t.id === 'rest') {
     const v = Math.round(num(t.value));
