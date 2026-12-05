@@ -92,3 +92,12 @@ td.act button { min-height: 42px; width: 42px; padding: 0; }
 #modal > div { background: var(--modal); border-radius: 18px; padding: 16px; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
 .tg { flex: 1 1 100%; min-width: 0; }
 .tg .chip { flex: 1; min-width: 0; padding: 0 8px; }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row small { display: block; font-size: 11px; color: var(--mut); font-weight: 400; }
+.gl { display: flex; align-items: center; gap: 8px; }
+.gl span { flex: 1; font-size: 16px; }
+.gl input { width: 90px; min-height: 44px; font-size: 18px; flex: none; }
+.gl button { flex: none; width: 44px; padding: 0; }
+.chart { width: 100%; height: 240px; background: var(--card); border-radius: 14px; }
+#statsel { font-size: 18px; }

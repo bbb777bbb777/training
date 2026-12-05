@@ -24,9 +24,12 @@ let histIdx = 0;
 const WN = { A: 'A1', B: 'B1', C: 'A2', D: 'B2' };
 const THEMES = ['auto', 'day', 'night'];
 const KEY = 'gzclp-v1';
+let loadsCache = null;
+let statId = '';
 
 // ---------- Zustand ----------
 let S = load();
+if (S.gear) applyGear(S.gear);
 let view = 'home';
 let cfgK = 'A';
 let wOpen = false;
@@ -43,11 +46,16 @@ function load() {
   } catch (e) { /* leer starten */ }
   return { v: 1, ex: {}, history: [], cur: null, plan: defaultPlan() };
 }
+function applyGear(g) {
+  Object.keys(g).forEach((k) => { GEAR[k] = g[k]; });
+  loadsCache = null;
+}
 function defaultPlan() {
   const p = {};
   for (const k in PLAN) p[k] = PLAN[k].map(([name, type, step]) => ({ id: name + '|' + type, name, type, step, ss: '' }));
   return p;
 }
+function saveGear() { loadsCache = null; S.gear = JSON.parse(JSON.stringify(GEAR)); save(); }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert('Saving failed: ' + e.message); } }
 
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -93,7 +101,6 @@ function nextWorkout() {
 }
 
 // ---------- Gewichte, Scheiben ----------
-let loadsCache = null;
 function barLoads() { // alle symmetrisch ladbaren Gewichte (Summen in 0,5 kg gerechnet)
   if (loadsCache) return loadsCache;
   let sums = new Set([0]);
@@ -106,12 +113,12 @@ function barLoads() { // alle symmetrisch ladbaren Gewichte (Summen in 0,5 kg ge
 }
 function snapUp(w, eq) {
   if (eq === 'bar') { const L = barLoads(); return L.find((x) => x >= w - 1e-9) || w; }
-  if (eq === 'db') { const g = GEAR.dumbbell.step; return r2(Math.ceil(w / g - 1e-9) * g); }
-  return w;
+  const g = eq === 'db' ? GEAR.dumbbell.step : eq === 'cable' || eq === 'machine' ? GEAR[eq].step : 0;
+  return g > 0 ? r2(Math.ceil(w / g - 1e-9) * g) : w;
 }
 function snapNear(w, eq) {
   if (eq === 'bar') { const L = barLoads(); return L.reduce((b, x) => (Math.abs(x - w) < Math.abs(b - w) ? x : b), L[0]); }
-  const g = eq === 'db' ? GEAR.dumbbell.step : 2.5;
+  const g = eq === 'db' ? GEAR.dumbbell.step : (eq === 'cable' || eq === 'machine') && GEAR[eq].step > 0 ? GEAR[eq].step : 2.5;
   return Math.max(0, r2(Math.round(w / g) * g));
 }
 function nextW(w, eq, step, dir) {
@@ -121,7 +128,8 @@ function nextW(w, eq, step, dir) {
     const r = L.filter((v) => v < w - 1e-9);
     return r.length ? r[r.length - 1] : w;
   }
-  return Math.max(0, r2(w + dir * (eq === 'db' ? GEAR.dumbbell.step : step)));
+  const gs = eq === 'cable' || eq === 'machine' ? GEAR[eq].step : 0;
+  return Math.max(0, r2(w + dir * (eq === 'db' ? GEAR.dumbbell.step : gs > 0 ? gs : step)));
 }
 function plates(w) { // Scheiben je Seite
   let rest = (w - GEAR.bar.weight) / 2;
@@ -293,6 +301,13 @@ function render() {
   } else if (view === 'hdet' && S.history[histIdx]) {
     top.innerHTML = '<h1>Workout detail</h1>' + back('hist');
     m.innerHTML = detailHtml(S.history[histIdx]);
+  } else if (view === 'gear' && !S.cur) {
+    top.innerHTML = '<h1>Equipment</h1>' + back('home');
+    m.innerHTML = gearHtml();
+  } else if (view === 'stats') {
+    top.innerHTML = '<h1>Progress</h1>' + back('home');
+    m.innerHTML = statsHtml();
+    drawChart();
   } else if (view === 'backup') {
     top.innerHTML = '<h1>Backup</h1>' + back('home');
     m.innerHTML = '<p class="muted">Data lives only on this device (Safari and the Home Screen app have separate storage). Export regularly. The file contains your training data: never put it in the repo.</p>' +
@@ -306,9 +321,16 @@ function render() {
     if (S.cur) h += '<button class="pri" data-a="resume">Resume workout (' + WN[S.cur.w] + ')</button>';
     else h += '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + WN[nextWorkout()] + '</button>';
     h += '<div class="lbl">Other workout</div><div class="row">' +
-      'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + WN[k] + '</button>').join('') + '</div>' +
-      (S.cur ? '' : '<button data-a="cfg">Configuration (weights, exercises, rests)</button>') +
-      '<button data-a="hist">History</button><button data-a="backup">Backup</button><button data-a="theme" class="sm">Theme: ' + (S.theme || 'auto') + '</button>';
+      'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + WN[k] + '<small>' + ago(lastDone(k)) + '</small></button>').join('') + '</div>';
+    if (S.history.length) {
+      h += '<div class="lbl">Last workouts</div>';
+      for (let n = S.history.length - 1; n >= Math.max(0, S.history.length - 4); n--) {
+        const x = S.history[n];
+        h += '<button class="hrow" data-a="hdet" data-i="' + n + '"><b>' + WN[x.w] + '</b> · ' + ago(x.date) + ' <span class="muted">' + x.date + '</span></button>';
+      }
+    }
+    h += '<div class="grid2">' + (S.cur ? '' : '<button data-a="cfg">Plan</button><button data-a="gear">Equipment</button>') +
+      '<button data-a="stats">Progress</button><button data-a="hist">History</button><button data-a="backup">Backup</button><button data-a="theme">Theme: ' + (S.theme || 'auto') + '</button></div>';
     m.innerHTML = h;
   }
   renderTimers();
@@ -390,6 +412,95 @@ function detailHtml(h) {
   }).join('');
 }
 
+function lastDone(k) {
+  for (let i = S.history.length - 1; i >= 0; i--) if (S.history[i].w === k) return S.history[i].date;
+  return '';
+}
+function ago(date) {
+  if (!date) return '–';
+  const d = Math.round((new Date(today()) - new Date(date)) / 864e5);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago';
+}
+
+function gearHtml() {
+  let h = '<div class="muted">What you own. Weights are rounded to what you can actually load. Plates: total number of pieces (both sides together), loaded evenly.</div>';
+  h += '<div class="gl"><span>Bar weight (kg)</span><input data-g="bar" inputmode="decimal" value="' + fmt(GEAR.bar.weight) + '"></div>';
+  h += '<div class="lbl">Plates</div>';
+  GEAR.bar.plates.forEach((p, i) => {
+    h += '<div class="gl"><input data-g="pk" data-i="' + i + '" inputmode="decimal" value="' + fmt(p[0]) + '"><span>kg ×</span><input data-g="pn" data-i="' + i + '" inputmode="numeric" value="' + p[1] + '"><button data-a="gdel" data-i="' + i + '" class="sm warn">✕</button></div>';
+  });
+  h += '<button data-a="gadd" class="sm">+ Add plate</button>';
+  h += '<div class="gl"><span>Dumbbell step (kg)</span><input data-g="db" inputmode="decimal" value="' + fmt(GEAR.dumbbell.step) + '"></div>';
+  h += '<div class="gl"><span>Cable stack step (0 = off)</span><input data-g="cable" inputmode="decimal" value="' + fmt(GEAR.cable.step) + '"></div>';
+  h += '<div class="gl"><span>Machine stack step (0 = off)</span><input data-g="machine" inputmode="decimal" value="' + fmt(GEAR.machine.step) + '"></div>';
+  h += '<div class="muted">Loadable with the bar: ' + barLoads().filter((x) => x <= 120).map(fmt).join(', ') + ' …</div>';
+  return h;
+}
+
+function statData(id) {
+  const type = id.split('|')[1], t12 = type === 'S1' || type === 'S2';
+  const pts = [];
+  S.history.forEach((h) => {
+    const ss = h.sets.filter((s) => s.id === id);
+    if (!ss.length) return;
+    const vol = ss.reduce((a, s) => a + s.w * s.reps, 0);
+    let y, lab;
+    if (t12) {
+      const b = ss.reduce((m, s) => (s.w * (1 + s.reps / 30) > m.w * (1 + m.reps / 30) ? s : m), ss[0]);
+      y = Math.round(b.w * (1 + b.reps / 30) * 10) / 10; lab = fmt(b.w) + '×' + b.reps;
+    } else { y = ss.reduce((a, s) => a + s.reps, 0); lab = fmt(ss[0].w) + ' kg'; }
+    pts.push({ d: h.date, t: Date.parse(h.date), y, lab, vol: Math.round(vol) });
+  });
+  return { pts, unit: t12 ? 'Estimated 1RM (kg)' : 'Total reps' };
+}
+
+function statsHtml() {
+  const ids = [];
+  S.history.forEach((h) => h.sets.forEach((s) => { if (!ids.includes(s.id)) ids.push(s.id); }));
+  if (!ids.length) return '<p class="muted">No data yet.</p>';
+  if (!ids.includes(statId)) statId = ids[0];
+  const d = statData(statId);
+  return '<select id="statsel">' + ids.map((id) => '<option value="' + esc(id) + '"' + (id === statId ? ' selected' : '') + '>' + esc(id.split('|')[0]) + '</option>').join('') + '</select>' +
+    '<div class="muted">' + d.unit + ' per workout. 1RM = Epley estimate from the best set, less exact above ~10 reps. Labels: best set (T1/T2) or weight (T3).</div>' +
+    '<canvas id="ch" class="chart"></canvas>' +
+    '<div class="hist">' + d.pts.slice().reverse().map((p) => '<div>' + p.d + ' · <b>' + p.lab + '</b> · ' + fmt(p.y) + ' · vol ' + p.vol + ' kg</div>').join('') + '</div>';
+}
+
+function drawChart() {
+  const cv = $('ch');
+  if (!cv) return;
+  const d = statData(statId).pts, dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext('2d'); c.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
+  const L = 40, R = 14, T = 22, B = 24;
+  const ys = d.map((p) => p.y);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi - lo < 1) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
+  const t0 = d[0].t, t1 = d[d.length - 1].t;
+  const X = (p, i) => (d.length === 1 ? (L + W - R) / 2 : t1 > t0 ? L + (p.t - t0) / (t1 - t0) * (W - L - R) : L + i / (d.length - 1) * (W - L - R));
+  const Y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+  c.font = '11px -apple-system, sans-serif'; c.fillStyle = col('--mut'); c.strokeStyle = col('--bd'); c.lineWidth = 1;
+  for (let k = 0; k <= 3; k++) {
+    const v = lo + (hi - lo) * k / 3, y = Y(v);
+    c.beginPath(); c.moveTo(L, y); c.lineTo(W - R, y); c.stroke();
+    c.textAlign = 'right'; c.fillText(String(Math.round(v * 10) / 10), L - 4, y + 4);
+  }
+  c.textAlign = 'left'; c.fillText(d[0].d.slice(5), L, H - 6);
+  c.textAlign = 'right'; c.fillText(d[d.length - 1].d.slice(5), W - R, H - 6);
+  c.strokeStyle = col('--big'); c.lineWidth = 2; c.beginPath();
+  d.forEach((p, i) => { const x = X(p, i), y = Y(p.y); if (i) c.lineTo(x, y); else c.moveTo(x, y); });
+  c.stroke();
+  c.fillStyle = col('--big'); c.textAlign = 'center';
+  d.forEach((p, i) => {
+    const x = X(p, i), y = Y(p.y);
+    c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill();
+    if (d.length <= 10 || i === d.length - 1) { c.fillStyle = col('--fg'); c.fillText(p.lab, Math.min(Math.max(x, L + 14), W - R - 14), y - 9); c.fillStyle = col('--big'); }
+  });
+}
+
 function showModal(html) { $('modal').innerHTML = '<div>' + html + '</div>'; $('modal').hidden = false; }
 function hideModal() { $('modal').hidden = true; }
 
@@ -451,7 +562,8 @@ $('imp').addEventListener('change', (ev) => {
       const d = JSON.parse(r.result);
       if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Not a valid backup');
       if (!confirm('Replace all current data with the backup? (' + d.history.length + ' workouts)')) return;
-      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme };
+      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear };
+      if (S.gear) applyGear(S.gear);
       save(); view = 'home'; render();
     } catch (e) { alert('Import failed: ' + e.message); }
   };
@@ -467,6 +579,10 @@ document.addEventListener('click', (ev) => {
   switch (a) {
     case 'home': saveInputs(); view = 'home'; render(); break;
     case 'theme': S.theme = THEMES[(THEMES.indexOf(S.theme || 'auto') + 1) % 3]; save(); applyTheme(); render(); break;
+    case 'gear': view = 'gear'; render(); break;
+    case 'stats': view = 'stats'; render(); break;
+    case 'gadd': GEAR.bar.plates.push([1, 2]); saveGear(); render(); break;
+    case 'gdel': GEAR.bar.plates.splice(Number(b.dataset.i), 1); saveGear(); render(); break;
     case 'hist': view = 'hist'; render(); break;
     case 'hdet': histIdx = Number(b.dataset.i); view = 'hdet'; render(); break;
     case 'rest30': S.cur.rest[it.id] = restOf(it) + 30; save(); render(); break;
@@ -559,6 +675,16 @@ $('main').addEventListener('touchend', (e) => {
 document.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.id === 'w') { const before = t.value; saveInputs(); if (fmt(ex(items(S.cur.w)[S.cur.i]).w) !== before) render(); return; }
+  if (t.id === 'statsel') { statId = t.value; render(); return; }
+  if (view === 'gear' && t.dataset.g) {
+    const k = t.dataset.g, v = Math.max(0, num(t.value)), i = Number(t.dataset.i);
+    if (k === 'bar') GEAR.bar.weight = v;
+    else if (k === 'pk') { if (v > 0) GEAR.bar.plates[i][0] = v; }
+    else if (k === 'pn') GEAR.bar.plates[i][1] = Math.round(v);
+    else if (k === 'db') { if (v > 0) GEAR.dumbbell.step = v; }
+    else GEAR[k].step = v;
+    saveGear(); render(); return;
+  }
   if (view === 'train' && t.id === 'rest') {
     const v = Math.round(num(t.value));
     if (v > 0) S.cur.rest[items(S.cur.w)[S.cur.i].id] = v;
