@@ -291,15 +291,28 @@ const members = (key) => (key ? items(S.cur.w).filter((x) => groupOf(x) === key)
 const cnt = (it) => S.cur.sets.filter((s) => s.id === it.id).length;
 const idxOf = (it) => items(S.cur.w).findIndex((x) => x.id === it.id);
 
+function nextOpen(from, skipKey) { // nächste unfertige Übung nach Position from (mit Umlauf)
+  const its = items(S.cur.w);
+  for (let k = 1; k <= its.length; k++) {
+    const x = its[(from + k) % its.length];
+    if (cnt(x) < needOf(x) && !(skipKey && groupOf(x) === skipKey)) return idxOf(x);
+  }
+  return -1;
+}
 function afterSet(it) {
-  startTimer(it);
-  const mem = members(groupOf(it));
-  if (mem.length < 2) return;
+  const done = cnt(it) >= needOf(it);
+  if (done) { // letzter Satz: kein Timer mehr für diese Übung
+    S.cur.timers.filter((t) => t.key === it.id).forEach((t) => killBeeps(t.id));
+    S.cur.timers = S.cur.timers.filter((t) => t.key !== it.id);
+  } else startTimer(it);
+  const key = groupOf(it), mem = members(key);
+  if (mem.length < 2) { if (done) { const n = nextOpen(S.cur.i); if (n >= 0) S.cur.i = n; } return; }
   const c = cnt(it);
   const active = mem.filter((x) => cnt(x) < needOf(x));
-  const nxt = active.find((x) => cnt(x) < c);
-  if (nxt) S.cur.i = idxOf(nxt);
-  else if (active.length) S.cur.i = idxOf(active[0]);
+  const nxt = active.find((x) => cnt(x) < c) || active[0];
+  if (nxt) { S.cur.i = idxOf(nxt); return; }
+  const n = nextOpen(Math.max(...mem.map(idxOf)), key); // Superset fertig: weiter zur nächsten regulären Übung
+  if (n >= 0) S.cur.i = n;
 }
 
 // ---------- Views ----------
@@ -344,10 +357,10 @@ function render() {
     let h = '';
     const fresh = !Object.keys(S.plan).some((k) => S.plan[k].some((it) => ex(it).w > 0));
     if (fresh && !S.cur) h += '<div class="note">First start: enter your starting weights first.</div><button class="pri" data-a="cfg">Enter starting weights</button>';
-    if (S.cur) h += '<button class="pri" data-a="resume">Resume workout (' + WN[S.cur.w] + ')</button>';
-    else h += '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + WN[nextWorkout()] + '</button>';
     h += '<div class="lbl">Other workout</div><div class="row">' +
       'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + WN[k] + '<small>' + ago(lastDone(k)) + '</small></button>').join('') + '</div>';
+    h += S.cur ? '<button class="pri" data-a="resume">Resume workout (' + WN[S.cur.w] + ')</button>'
+      : '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + WN[nextWorkout()] + '</button>';
     if (S.history.length) {
       h += '<div class="lbl">Last workouts</div>';
       for (let n = S.history.length - 1; n >= Math.max(0, S.history.length - 4); n--) {
@@ -786,7 +799,7 @@ document.addEventListener('click', (ev) => {
       break;
     case 'xtra': S.cur.xtra[it.id] = 1; render(); break;
     case 'ssask': {
-      const others = items(S.cur.w).filter((x) => x.id !== it.id && !groupOf(x));
+      const others = items(S.cur.w).filter((x) => x.id !== it.id && !groupOf(x) && cnt(x) < needOf(x));
       showModal('<b>Superset with which exercise?</b>' + others.map((x) => '<button data-a="ssadd" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') + '<button data-a="close">Cancel</button>');
       break;
     }
