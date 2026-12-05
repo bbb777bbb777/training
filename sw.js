@@ -1,6 +1,6 @@
 'use strict';
 // Offline-Cache: erst Netz, bei Fehler Cache.
-const CACHE = 'training-v7';
+const CACHE = 'training-v8';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'geraete.js', 'icon-180.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

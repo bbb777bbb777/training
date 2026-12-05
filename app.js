@@ -18,7 +18,7 @@ const SCHEME = {
   T3a: [[3, 15]], T3b: [[3, 0]], T3c: [[3, 12]],
 };
 const REST = { S1: 240, S2: 150, T3a: 75, T3b: 150, T3c: 75 };
-const EQUIP = { bar: 'BB', db: 'DB', cable: 'CBL', machine: 'MCH', body: 'BW' };
+const EQUIP = { bar: 'BB', db: 'DB', db2: '2DB', cable: 'CBL', machine: 'MCH', body: 'BW' };
 const TL = { S1: 'T1', S2: 'T2', T3a: 'T3a', T3b: 'T3b', T3c: 'T3c' };
 let histIdx = 0;
 const WN = { A: 'A1', B: 'B1', C: 'A2', D: 'B2' };
@@ -30,6 +30,10 @@ let statId = '';
 // ---------- Zustand ----------
 let S = load();
 if (S.gear) applyGear(S.gear);
+if (!S.dbPair) { // einmalig: beidseitige Kurzhantel-Übungen auf Paar-Gewicht umstellen
+  Object.keys(S.ex).forEach((id) => { if (S.ex[id].equip === 'db' && defaultEquip(id.split('|')[0]) === 'db2') S.ex[id].equip = 'db2'; });
+  S.dbPair = 1; save();
+}
 let view = 'home';
 let cfgK = 'A';
 let wOpen = false;
@@ -67,7 +71,8 @@ const today = () => new Date().toLocaleDateString('sv');
 const items = (k) => S.plan[k];
 function defaultEquip(name) {
   if (/BB$/.test(name) || ['Squat', 'Deadlift', 'Hip Thrust', 'Romanian Deadlift'].includes(name)) return 'bar';
-  if (/DB$/.test(name) || name === 'Bulgarian Split Squat') return 'db';
+  if (name === 'Bicep Curl DB') return 'db';
+  if (/DB$/.test(name) || name === 'Bulgarian Split Squat') return 'db2'; // Gewicht = beide Hanteln zusammen
   if (['Pullup', 'Hanging Leg Raise'].includes(name)) return 'body';
   if (name === 'Leg Curl') return 'machine';
   return 'cable';
@@ -126,18 +131,21 @@ function loadsOf(eq) { // Liste ladbarer Gewichte oder null (= nicht runden)
   return null;
 }
 function snapUp(w, eq) {
+  if (eq === 'db2') return r2(2 * snapUp(w / 2, 'db'));
   const L = loadsOf(eq);
   if (L) return L.find((x) => x >= w - 1e-9) || w;
   if (eq === 'db') { const g = GEAR.dumbbell.step; return r2(Math.ceil(w / g - 1e-9) * g); }
   return w;
 }
 function snapNear(w, eq) {
+  if (eq === 'db2') return r2(2 * snapNear(w / 2, 'db'));
   const L = loadsOf(eq);
   if (L) return L.reduce((b, x) => (Math.abs(x - w) < Math.abs(b - w) ? x : b), L[0]);
   const g = eq === 'db' ? GEAR.dumbbell.step : 2.5;
   return Math.max(0, r2(Math.round(w / g) * g));
 }
 function nextW(w, eq, step, dir) {
+  if (eq === 'db2') return r2(2 * nextW(w / 2, 'db', step / 2, dir));
   const L = loadsOf(eq);
   if (L) {
     if (dir > 0) { const x = L.find((v) => v > w + 1e-9); return x === undefined ? w : x; }
@@ -363,8 +371,9 @@ function trainHtml() {
   const mem = members(groupOf(it));
   let h = '<div class="hl"><div><div class="nm">' + esc(it.name) + '</div><div class="big">' + fmt(e.w) + ' kg · ' + label(it.type, e.stage) + '</div></div><button data-a="wtoggle" class="sm">Change weight</button></div>';
   if (wOpen) h += '<div class="stepper"><button data-a="wm">−</button><input id="w" inputmode="decimal" value="' + fmt(e.w) + '"><button data-a="wp">+</button></div>';
-  h += '<div class="meta"><span>' + EQUIP[e.equip] + (e.equip === 'bar' && plates(e.w) ? ' · ' + plates(e.w) : '') + '</span><span class="rest">Rest <input id="rest" inputmode="numeric" value="' + restOf(it) + '"> s <button data-a="rest30" class="sm">+30</button></span></div>';
-  if (e.equip === 'db' && e.w > 0 && (e.w > GEAR.dumbbell.max || e.w < GEAR.dumbbell.min)) h += '<div class="note">Outside your dumbbells (' + fmt(GEAR.dumbbell.min) + '–' + fmt(GEAR.dumbbell.max) + ' kg)</div>';
+  h += '<div class="meta"><span>' + EQUIP[e.equip] + (e.equip === 'db2' ? ' · 2×' + fmt(e.w / 2) : '') + (e.equip === 'bar' && plates(e.w) ? ' · ' + plates(e.w) : '') + '</span><span class="rest">Rest <input id="rest" inputmode="numeric" value="' + restOf(it) + '"> s <button data-a="rest30" class="sm">+30</button></span></div>';
+  const hand = e.equip === 'db2' ? e.w / 2 : e.w;
+  if ((e.equip === 'db' || e.equip === 'db2') && e.w > 0 && (hand > GEAR.dumbbell.max || hand < GEAR.dumbbell.min)) h += '<div class="note">Outside your dumbbells (' + fmt(GEAR.dumbbell.min) + '–' + fmt(GEAR.dumbbell.max) + ' kg)</div>';
   if (mem.length > 1) h += '<div class="note">Superset: ' + mem.map((x) => esc(x.name)).join(' + ') + '</div>';
   if (e.note) h += '<div class="note">' + e.note + '</div>';
   if (e.reset5) h += '<details><summary class="muted">Enter tested 5RM</summary><div class="stepper gap"><input id="t5" inputmode="decimal" placeholder="5RM in kg"><button data-a="use5rm" class="sm">Apply</button></div></details>';
