@@ -47,3 +47,11 @@ nav:empty { display: none; }
 #modal > div { background: #181818; border-radius: 18px; padding: 16px; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
 .set.todo { display: inline-flex; align-items: center; border-radius: 14px; }
 .gap { margin-top: 8px; }
+select { font: inherit; color: #fff; background: #111; border: 1px solid #333; border-radius: 14px; min-height: 56px; width: 100%; font-size: 18px; }
+.card { background: #111; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+input.txt { font-size: 18px; text-align: left; padding: 0 12px; }
+.card input:not(.txt) { font-size: 20px; }
+.row > button.on { background: #444; font-weight: 700; }
+@keyframes pulse { 50% { opacity: .5; } }
+.chip.fresh { background: #c98a00; animation: pulse .6s 5; }
+.chip.done { animation: pulse 1s infinite; }

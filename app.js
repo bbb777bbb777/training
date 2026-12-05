@@ -23,15 +23,22 @@ const KEY = 'gzclp-v1';
 // ---------- Zustand ----------
 let S = load();
 let view = 'home';
+let cfgK = 'A';
 const $ = (id) => document.getElementById(id);
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.ex && Array.isArray(s.history)) return s;
+    if (s && s.ex && Array.isArray(s.history)) { if (!s.plan) s.plan = defaultPlan(); return s; }
   } catch (e) { /* leer starten */ }
-  return { v: 1, ex: {}, history: [], cur: null };
+  return { v: 1, ex: {}, history: [], cur: null, plan: defaultPlan() };
 }
+function defaultPlan() {
+  const p = {};
+  for (const k in PLAN) p[k] = PLAN[k].map(([name, type, step]) => ({ id: name + '|' + type, name, type, step }));
+  return p;
+}
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); } }
 
 const fmt = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
@@ -39,7 +46,7 @@ const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return i
 const today = () => new Date().toLocaleDateString('sv');
 const roundStep = (x) => Math.max(0, Math.round(x / 2.5) * 2.5); // vorläufig, echte Rundung folgt
 
-const items = (k) => PLAN[k].map(([name, type, step]) => ({ id: name + '|' + type, name, type, step }));
+const items = (k) => S.plan[k];
 function ex(it) {
   if (!S.ex[it.id]) S.ex[it.id] = { w: 0, stage: 0, step: it.step };
   return S.ex[it.id];
@@ -132,7 +139,7 @@ function startTimer(it) {
   const old = S.cur.timers.find((t) => t.ex === it.id);
   if (old) killBeeps(old.id);
   S.cur.timers = S.cur.timers.filter((t) => t.ex !== it.id);
-  const t = { id: 't' + Date.now(), ex: it.id, name: it.name, end: Date.now() + REST[it.type] * 1000 };
+  const t = { id: 't' + Date.now(), ex: it.id, name: it.name, start: Date.now(), end: Date.now() + REST[it.type] * 1000 };
   S.cur.timers.push(t);
   ensureAudio();
   schedule(t);
@@ -143,7 +150,7 @@ function renderTimers() {
   $('timers').innerHTML = ts.map((t) => {
     const left = Math.ceil((t.end - now) / 1000);
     const txt = left <= 0 ? 'Fertig' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    return '<button class="chip' + (left <= 0 ? ' done' : '') + '" data-a="tdel" data-id="' + t.id + '">' + t.name + ' ' + txt + '</button>';
+    return '<button class="chip' + (left <= 0 ? ' done' : '') + (now - t.start < 3000 ? ' fresh' : '') + '" data-a="tgo" data-id="' + t.id + '">' + t.name + ' ' + txt + '</button>';
   }).join('');
 }
 async function syncWake() {
@@ -180,6 +187,9 @@ function render() {
   } else if (view === 'hist') {
     top.innerHTML = '<h1>Historie</h1>' + back;
     m.innerHTML = histHtml();
+  } else if (view === 'cfg' && !S.cur) {
+    top.innerHTML = '<h1>Konfiguration</h1>' + back;
+    m.innerHTML = cfgHtml();
   } else if (view === 'backup') {
     top.innerHTML = '<h1>Backup</h1>' + back;
     m.innerHTML = '<p class="muted">Die Daten liegen nur auf diesem Gerät (Safari und Home-Bildschirm-App haben getrennte Speicher). Regelmäßig sichern. Die Datei enthält deine Trainingsdaten, nicht ins Repo legen.</p>' +
@@ -188,10 +198,13 @@ function render() {
     view = 'home';
     top.innerHTML = '<h1>Training</h1>';
     let h = '';
+    const fresh = !Object.keys(S.plan).some((k) => S.plan[k].some((it) => ex(it).w > 0));
+    if (fresh && !S.cur) h += '<div class="note">Erster Start: trage zuerst die Startgewichte ein.</div><button class="pri" data-a="cfg">Startgewichte eintragen</button>';
     if (S.cur) h += '<button class="pri" data-a="resume">Training fortsetzen (' + S.cur.w + ')</button>';
     else h += '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + nextWorkout() + '</button>';
     h += '<div class="lbl">Anderes Workout</div><div class="row">' +
       'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + k + '</button>').join('') + '</div>' +
+      (S.cur ? '' : '<button data-a="cfg">Konfiguration (Gewichte, Übungen, Reihenfolge)</button>') +
       '<button data-a="hist">Historie</button><button data-a="backup">Backup</button>';
     m.innerHTML = h;
   }
@@ -219,6 +232,21 @@ function trainHtml() {
   return h;
 }
 
+function cfgHtml() {
+  const types = Object.keys(SCHEME);
+  let h = '<div class="row">' + 'ABCD'.split('').map((x) => '<button data-a="cfgk" data-k="' + x + '" class="' + (x === cfgK ? 'on' : '') + '">' + x + '</button>').join('') + '</div>';
+  h += '<div class="muted">Typ: S1 = 5×3+/6×2+/10×1+, S2 = 3×10/8/6, T3a = 3×15+, T3b = 3×max, T3c = 3×12. Gewicht und Schritt gelten für die Übung in allen Workouts.</div>';
+  S.plan[cfgK].forEach((it, i) => {
+    const e = ex(it);
+    h += '<div class="card"><div class="stepper"><input class="txt" data-f="name" data-i="' + i + '" value="' + esc(it.name) + '"><button data-a="cdel" data-i="' + i + '" class="sm warn">✕</button></div>' +
+      '<div class="row"><div><div class="lbl">Typ</div><select data-f="type" data-i="' + i + '">' + types.map((t) => '<option' + (t === it.type ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
+      '<div><div class="lbl">Gewicht kg</div><input data-f="w" data-i="' + i + '" inputmode="decimal" value="' + fmt(e.w) + '"></div>' +
+      '<div><div class="lbl">Schritt kg</div><input data-f="step" data-i="' + i + '" inputmode="decimal" value="' + fmt(e.step) + '"></div></div>' +
+      '<div class="row"><button data-a="cup" data-i="' + i + '" class="sm">▲ hoch</button><button data-a="cdn" data-i="' + i + '" class="sm">▼ runter</button></div></div>';
+  });
+  return h + '<button data-a="cadd">+ Übung hinzufügen</button><button data-a="creset" class="warn">Alles neu: Standardplan, Gewichte 0</button>';
+}
+
 function histHtml() {
   if (!S.history.length) return '<p class="muted">Noch keine Einträge.</p>';
   return S.history.slice().reverse().map((h) => {
@@ -244,7 +272,7 @@ function saveInputs() {
 }
 function go(i) {
   saveInputs();
-  S.cur.i = (i + 8) % 8; save(); render();
+  const n = items(S.cur.w).length; S.cur.i = (i + n) % n; save(); render();
 }
 function missing() {
   const out = [];
@@ -293,7 +321,7 @@ $('imp').addEventListener('change', (ev) => {
       const d = JSON.parse(r.result);
       if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Kein gültiges Backup');
       if (!confirm('Alle aktuellen Daten durch das Backup ersetzen? (' + d.history.length + ' Trainings)')) return;
-      S = { v: 1, ex: d.ex, history: d.history, cur: null };
+      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan() };
       save(); view = 'home'; render();
     } catch (e) { alert('Import fehlgeschlagen: ' + e.message); }
   };
@@ -334,7 +362,27 @@ document.addEventListener('click', (ev) => {
     case 'sdel':
       if (confirm('Satz löschen?')) { S.cur.sets = S.cur.sets.filter((s) => String(s.t) !== b.dataset.t); save(); render(); }
       break;
-    case 'tdel': killBeeps(b.dataset.id); S.cur.timers = S.cur.timers.filter((t) => t.id !== b.dataset.id); save(); renderTimers(); break;
+    case 'tgo': {
+      const t = S.cur.timers.find((x) => x.id === b.dataset.id);
+      if (!t) break;
+      if (t.end <= Date.now()) { killBeeps(t.id); S.cur.timers = S.cur.timers.filter((x) => x !== t); }
+      const idx = items(S.cur.w).findIndex((x) => x.id === t.ex);
+      if (view !== 'train') { view = 'train'; if (idx >= 0) S.cur.i = idx; save(); render(); }
+      else if (idx >= 0) go(idx); else { save(); renderTimers(); }
+      break;
+    }
+    case 'cfg': view = 'cfg'; render(); break;
+    case 'cfgk': cfgK = b.dataset.k; render(); break;
+    case 'cadd': S.plan[cfgK].push({ id: 'Neue Übung|T3c', name: 'Neue Übung', type: 'T3c', step: 2.5 }); save(); render(); break;
+    case 'cdel': if (confirm('Übung aus dem Workout entfernen?')) { S.plan[cfgK].splice(Number(b.dataset.i), 1); save(); render(); } break;
+    case 'cup': case 'cdn': {
+      const i = Number(b.dataset.i), j = a === 'cup' ? i - 1 : i + 1, l = S.plan[cfgK];
+      if (j >= 0 && j < l.length) { [l[i], l[j]] = [l[j], l[i]]; save(); render(); }
+      break;
+    }
+    case 'creset':
+      if (confirm('Plan, Gewichte und Fortschritt komplett zurücksetzen? Die Historie bleibt.')) { S.plan = defaultPlan(); S.ex = {}; save(); render(); }
+      break;
     case 'finish': finish(false); break;
     case 'finish2': finish(true); break;
     case 'close': hideModal(); break;
@@ -342,7 +390,7 @@ document.addEventListener('click', (ev) => {
       S.cur.timers.forEach((t) => killBeeps(t.id));
       S.cur = null; view = 'home'; save(); hideModal(); syncWake(); render(); break;
   }
-  if (a !== 'tdel' && a !== 'export' && a !== 'import') ensureAudio();
+  if (a !== 'tgo' && a !== 'export' && a !== 'import') ensureAudio();
 });
 
 // Wischen zwischen Übungen
@@ -353,7 +401,25 @@ $('main').addEventListener('touchend', (e) => {
   const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
   if (Math.abs(dx) > 70 && Math.abs(dy) < 50) go(S.cur.i + (dx < 0 ? 1 : -1));
 }, { passive: true });
-document.addEventListener('change', (e) => { if (e.target.id === 'w' || e.target.id === 'step') saveInputs(); });
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.id === 'w' || t.id === 'step') { saveInputs(); return; }
+  if (view !== 'cfg' || !t.dataset.f) return;
+  const it = S.plan[cfgK][Number(t.dataset.i)], f = t.dataset.f;
+  if (f === 'w') ex(it).w = Math.max(0, num(t.value));
+  else if (f === 'step') { if (num(t.value) > 0) { ex(it).step = num(t.value); it.step = ex(it).step; } }
+  else {
+    const old = it.id;
+    if (f === 'name' && t.value.trim()) it.name = t.value.trim();
+    if (f === 'type') it.type = t.value;
+    it.id = it.name + '|' + it.type;
+    if (it.id !== old) {
+      if (S.ex[it.id]) { /* gleicher Name+Typ existiert schon: dessen Werte gelten */ }
+      else S.ex[it.id] = Object.assign({}, S.ex[old] || { w: 0, step: it.step }, { stage: 0 });
+    }
+  }
+  save();
+});
 
 if (S.cur) view = 'home';
 syncWake();
