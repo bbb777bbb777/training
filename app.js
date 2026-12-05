@@ -201,7 +201,8 @@ function progress(it, sets) {
 let ctx = null;
 const beeps = {};
 let wake = null;
-if (navigator.audioSession) { try { navigator.audioSession.type = 'transient'; } catch (e) { /* ignorieren */ } }
+const alarmLog = [];
+const clock = () => new Date().toLocaleTimeString('en-GB');
 
 function beepAt(at) {
   const list = [];
@@ -220,11 +221,37 @@ function beepAt(at) {
 function schedule(t) {
   if (!ctx || beeps[t.id]) return;
   const dt = (t.end - Date.now()) / 1000;
-  if (dt > 0) beeps[t.id] = beepAt(ctx.currentTime + dt);
+  if (dt > 0) {
+    beeps[t.id] = beepAt(ctx.currentTime + dt);
+    beeps[t.id][0].onended = () => { t.sounded = true; };
+  }
+}
+// Notbremse: Wenn der vorab geplante Ton nicht gespielt wurde (z. B. Audio-Kontext durch Musik angehalten), jetzt spielen
+function checkAlarms() {
+  if (!S.cur) return;
+  const now = Date.now();
+  S.cur.timers.forEach((t) => {
+    if (t.rung || now < t.end + 900) return;
+    t.rung = true;
+    if (!ctx) return;
+    if (t.sounded) { alarmLog.unshift(clock() + ' ' + t.name + ': tone played'); return; }
+    killBeeps(t.id);
+    alarmLog.unshift(clock() + ' ' + t.name + ': fallback tone, context ' + ctx.state);
+    const go = () => beepAt(ctx.currentTime + 0.05);
+    if (ctx.state === 'running') go(); else ctx.resume().then(go).catch(() => {});
+  });
+  alarmLog.length = Math.min(alarmLog.length, 6);
+}
+function soundInfo() {
+  return 'audioSession: ' + (navigator.audioSession ? navigator.audioSession.type : 'not supported') + ' · context: ' + (ctx ? ctx.state : 'not started yet');
 }
 function ensureAudio() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  if (ctx.state !== 'running') ctx.resume();
+  if (!ctx) {
+    // Typ erst in der Nutzer-Geste setzen, direkt vor dem ersten Ton (wie im Timer-Test), danach nie mehr ändern
+    if (navigator.audioSession) { try { navigator.audioSession.type = 'transient'; } catch (e) { /* ignorieren */ } }
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (ctx.state !== 'running') { ctx.resume(); Object.keys(beeps).forEach(killBeeps); } // Zeitplan nach Unterbrechung neu aufbauen
   if (S.cur) S.cur.timers.forEach(schedule);
 }
 function killBeeps(id) {
@@ -242,6 +269,11 @@ function startTimer(it) {
   ensureAudio();
 }
 const groupKeys = () => [...new Set(items(S.cur.w).map(groupOf).filter(Boolean))];
+function gcol(key) { // jede Superset-Gruppe behält ihre Farbe für das ganze Training
+  S.cur.gc = S.cur.gc || {};
+  if (S.cur.gc[key] === undefined) S.cur.gc[key] = Object.keys(S.cur.gc).length % 4;
+  return S.cur.gc[key];
+}
 function renderTimers() {
   const box = $('timers'), ts = S.cur ? S.cur.timers : [], now = Date.now();
   box.querySelectorAll('.chip').forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.remove(); });
@@ -254,10 +286,11 @@ function renderTimers() {
       let parent = box;
       if (t.grp) {
         parent = box.querySelector('.tg[data-g="' + t.grp + '"]');
-        if (!parent) { parent = document.createElement('div'); parent.className = 'tg g' + (groupKeys().indexOf(t.grp) % 4); parent.dataset.g = t.grp; box.appendChild(parent); }
+        if (!parent) { parent = document.createElement('div'); parent.className = 'tg'; parent.dataset.g = t.grp; box.appendChild(parent); }
       }
       parent.appendChild(c);
     }
+    if (t.grp) c.parentNode.className = 'tg g' + gcol(t.grp);
     const left = Math.ceil((t.end - now) / 1000);
     const txt = left <= 0 ? 'Done' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     const l = t.name + ' ' + txt;
@@ -280,7 +313,7 @@ document.addEventListener('visibilitychange', () => {
     syncWake(); renderTimers();
   }
 });
-setInterval(renderTimers, 250);
+setInterval(() => { renderTimers(); checkAlarms(); }, 250);
 
 // ---------- Supersets ----------
 function groupOf(it) {
@@ -326,10 +359,10 @@ function render() {
     const gk = groupKeys();
     nav.innerHTML = items(S.cur.w).map((it, i) => {
       const d = cnt(it) >= needOf(it), g = groupOf(it);
-      return '<button data-a="go" data-i="' + i + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : '') + (g ? 'gm g' + (gk.indexOf(g) % 4) : '') + '">' + (i + 1) + '</button>';
+      return '<button data-a="go" data-i="' + i + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : '') + (g ? 'gm g' + gcol(g) : '') + '">' + (i + 1) + '</button>';
     }).join('') + groupKeys().map((g, gi) => {
       const ix = items(S.cur.w).map((x, i) => (groupOf(x) === g ? i : -1)).filter((i) => i >= 0);
-      return ix.length < 2 ? '' : '<span class="br g' + (gi % 4) + ' cs' + (ix[0] + 1) + ' ce' + (ix[ix.length - 1] + 2) + ' r' + (gi + 2) + '"></span>';
+      return ix.length < 2 ? '' : '<span class="br g' + gcol(g) + ' cs' + (ix[0] + 1) + ' ce' + (ix[ix.length - 1] + 2) + ' r' + (gi + 2) + '"></span>';
     }).join('');
   } else if (view === 'cfg' && !S.cur) {
     top.innerHTML = '<h1>Configuration</h1>' + back('home');
@@ -350,7 +383,8 @@ function render() {
   } else if (view === 'backup') {
     top.innerHTML = '<h1>Backup</h1>' + back('home');
     m.innerHTML = '<p class="muted">Data lives only on this device (Safari and the Home Screen app have separate storage). Export regularly. The file contains your training data: never put it in the repo.</p>' +
-      '<button class="pri" data-a="export">Export backup</button><button class="pri" data-a="import">Import backup</button>';
+      '<button class="pri" data-a="export">Export backup</button><button class="pri" data-a="import">Import backup</button>' +
+      '<div class="lbl">Sound</div><div class="muted">' + soundInfo() + '</div><button data-a="beeptest">Sound test (plays in 3 s)</button><div class="muted">' + alarmLog.join('<br>') + '</div>';
   } else {
     view = 'home';
     top.innerHTML = '<h1>Training</h1>';
@@ -768,6 +802,7 @@ document.addEventListener('click', (ev) => {
     case 'rest30': S.cur.rest[it.id] = restOf(it) + 30; save(); render(); break;
     case 'backup': view = 'backup'; render(); break;
     case 'export': doExport(); break;
+    case 'beeptest': { ensureAudio(); const t = { id: 'test' + Date.now(), name: 'test', end: Date.now() + 3000 }; schedule(t); setTimeout(() => { alarmLog.unshift(clock() + ' test: ' + (t.sounded ? 'tone played' : 'no tone detected') + ', context ' + ctx.state); render(); }, 4500); render(); break; }
     case 'import': $('imp').click(); break;
     case 'resume': view = 'train'; syncWake(); render(); break;
     case 'start':
