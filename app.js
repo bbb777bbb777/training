@@ -208,18 +208,17 @@ function killBeeps(id) {
   (beeps[id] || []).forEach((o) => { try { o.stop(); } catch (e) { /* schon fertig */ } });
   delete beeps[id];
 }
-// list = Übungen, die gleichzeitig pausieren; bei einem Superset je Übung ein Timer, optisch gruppiert
-function startTimer(list) {
-  const now = Date.now(), grp = list.length > 1 ? 'g' + now : '';
-  list.forEach((x, n) => {
-    S.cur.timers.filter((t) => t.key === x.id).forEach((t) => killBeeps(t.id));
-    S.cur.timers = S.cur.timers.filter((t) => t.key !== x.id);
-    const t = { id: 't' + now + n, key: x.id, ids: [x.id], grp, name: x.name, end: now + restOf(x) * 1000 };
-    S.cur.timers.push(t);
-    schedule(t);
-  });
+// Jede Übung hat ihren eigenen Timer, der nach ihrem Satz startet; Superset-Timer werden optisch gruppiert
+function startTimer(it) {
+  const now = Date.now(), key = groupOf(it);
+  S.cur.timers.filter((t) => t.key === it.id).forEach((t) => killBeeps(t.id));
+  S.cur.timers = S.cur.timers.filter((t) => t.key !== it.id);
+  const t = { id: 't' + now, key: it.id, ids: [it.id], grp: members(key).length > 1 ? key : '', name: it.name, end: now + restOf(it) * 1000 };
+  S.cur.timers.push(t);
+  schedule(t);
   ensureAudio();
 }
+const groupKeys = () => [...new Set(items(S.cur.w).map(groupOf).filter(Boolean))];
 function renderTimers() {
   const box = $('timers'), ts = S.cur ? S.cur.timers : [], now = Date.now();
   box.querySelectorAll('.chip').forEach((c) => { if (!ts.some((t) => t.id === c.dataset.id)) c.remove(); });
@@ -232,7 +231,7 @@ function renderTimers() {
       let parent = box;
       if (t.grp) {
         parent = box.querySelector('.tg[data-g="' + t.grp + '"]');
-        if (!parent) { parent = document.createElement('div'); parent.className = 'tg'; parent.dataset.g = t.grp; box.appendChild(parent); }
+        if (!parent) { parent = document.createElement('div'); parent.className = 'tg g' + (groupKeys().indexOf(t.grp) % 4); parent.dataset.g = t.grp; box.appendChild(parent); }
       }
       parent.appendChild(c);
     }
@@ -270,14 +269,14 @@ const cnt = (it) => S.cur.sets.filter((s) => s.id === it.id).length;
 const idxOf = (it) => items(S.cur.w).findIndex((x) => x.id === it.id);
 
 function afterSet(it) {
-  const key = groupOf(it), mem = members(key);
-  if (mem.length < 2) { startTimer([it]); return; }
+  startTimer(it);
+  const mem = members(groupOf(it));
+  if (mem.length < 2) return;
   const c = cnt(it);
   const active = mem.filter((x) => cnt(x) < needOf(x));
   const nxt = active.find((x) => cnt(x) < c);
-  if (nxt) { S.cur.i = idxOf(nxt); return; }
-  startTimer(mem);
-  if (active.length) S.cur.i = idxOf(active[0]);
+  if (nxt) S.cur.i = idxOf(nxt);
+  else if (active.length) S.cur.i = idxOf(active[0]);
 }
 
 // ---------- Views ----------
@@ -288,9 +287,10 @@ function render() {
   if (view === 'train' && S.cur) {
     top.innerHTML = '<h1>Workout ' + WN[S.cur.w] + '</h1><button data-a="home" class="sm">Menu</button><button data-a="finish" class="sm warn">Finish</button>';
     m.innerHTML = trainHtml();
+    const gk = groupKeys();
     nav.innerHTML = items(S.cur.w).map((it, i) => {
-      const d = cnt(it) >= needOf(it);
-      return '<button data-a="go" data-i="' + i + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok' : '') + '">' + (i + 1) + '</button>';
+      const d = cnt(it) >= needOf(it), g = groupOf(it);
+      return '<button data-a="go" data-i="' + i + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : '') + (g ? 'gm g' + (gk.indexOf(g) % 4) : '') + '">' + (i + 1) + '</button>';
     }).join('');
   } else if (view === 'cfg' && !S.cur) {
     top.innerHTML = '<h1>Configuration</h1>' + back('home');
@@ -454,33 +454,114 @@ function statData(id) {
   return { pts, unit: t12 ? 'Estimated 1RM (kg)' : 'Total reps' };
 }
 
-function statsHtml() {
+const MUSCLE = {
+  'Squat': 'Legs', 'Hip Thrust': 'Legs', 'Romanian Deadlift': 'Legs', 'Leg Curl': 'Legs', 'Bulgarian Split Squat': 'Legs', 'Deadlift': 'Legs',
+  'Flat Bench DB': 'Chest', 'Chest Flyes DB': 'Chest', 'Bench Press BB': 'Chest', 'Incline Bench DB': 'Chest',
+  'Pullup': 'Back', 'Seated Row': 'Back', 'Lat Pulldown': 'Back',
+  'Shoulder Press BB': 'Shoulders', 'Lateral Raise Cable': 'Shoulders', 'Rear Delt Fly Cable': 'Shoulders',
+  'Bicep Curl DB': 'Biceps', 'Tricep Pushdown': 'Triceps', 'Ab Pulldown': 'Core', 'Hanging Leg Raise': 'Core',
+};
+const PPL = { Chest: 'Push', Shoulders: 'Push', Triceps: 'Push', Back: 'Pull', Biceps: 'Pull', Legs: 'Legs', Core: 'Core' };
+const muscleOf = (id) => MUSCLE[id.split('|')[0]] || 'Other';
+let stTab = 'main';
+let mGroup = 'Chest';
+let chartSeries = [];
+let chartOpt = {};
+
+function weekStart(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00');
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.toLocaleDateString('sv');
+}
+function weeklySets(pred, weeks) {
+  const cur = new Date(weekStart(today()) + 'T00:00:00'), arr = [];
+  for (let k = weeks - 1; k >= 0; k--) {
+    const d = new Date(cur); d.setDate(d.getDate() - 7 * k);
+    arr.push({ d: d.toLocaleDateString('sv'), t: +d, y: 0 });
+  }
+  S.history.forEach((h) => {
+    const a = arr.find((p) => p.d === weekStart(h.date));
+    if (a) h.sets.forEach((s) => { if (pred(s.id)) a.y++; });
+  });
+  arr.forEach((p) => { p.lab = String(p.y); });
+  return arr;
+}
+function avgWeekly(pred) { // Schnitt der letzten 4 Wochen (nur Wochen seit dem ersten Training)
+  if (!S.history.length) return 0;
+  const first = new Date(weekStart(S.history[0].date) + 'T00:00:00'), cur = new Date(weekStart(today()) + 'T00:00:00');
+  const n = Math.min(4, Math.round((cur - first) / (7 * 864e5)) + 1);
+  const w = weeklySets(pred, 4).slice(4 - n);
+  return Math.round(w.reduce((a, p) => a + p.y, 0) / n * 10) / 10;
+}
+function allIds() {
   const ids = [];
   S.history.forEach((h) => h.sets.forEach((s) => { if (!ids.includes(s.id)) ids.push(s.id); }));
-  if (!ids.length) return '<p class="muted">No data yet.</p>';
-  if (!ids.includes(statId)) statId = ids[0];
-  const d = statData(statId);
-  return '<select id="statsel">' + ids.map((id) => '<option value="' + esc(id) + '"' + (id === statId ? ' selected' : '') + '>' + esc(id.split('|')[0]) + '</option>').join('') + '</select>' +
-    '<div class="muted">' + d.unit + ' per workout. 1RM = Epley estimate from the best set, less exact above ~10 reps. Labels: best set (T1/T2) or weight (T3).</div>' +
-    '<canvas id="ch" class="chart"></canvas>' +
-    '<div class="hist">' + d.pts.slice().reverse().map((p) => '<div>' + p.d + ' · <b>' + p.lab + '</b> · ' + fmt(p.y) + ' · vol ' + p.vol + ' kg</div>').join('') + '</div>';
+  return ids;
+}
+const chg = (pts) => (pts.length > 1 && pts[0].y ? Math.round((pts[pts.length - 1].y / pts[0].y - 1) * 100) : null);
+const chgTxt = (c) => (c === null ? '–' : (c > 0 ? '+' : '') + c + ' %');
+function spark(pts) {
+  if (pts.length < 2) return '';
+  const lo = Math.min(...pts.map((p) => p.y)), hi = Math.max(...pts.map((p) => p.y)), r = hi - lo || 1;
+  return '<svg class="sp" viewBox="0 0 80 24"><polyline points="' + pts.map((p, i) => (i / (pts.length - 1) * 78 + 1).toFixed(1) + ',' + (22 - (p.y - lo) / r * 20).toFixed(1)).join(' ') + '"/></svg>';
+}
+
+function statsHtml() {
+  const ids = allIds();
+  const tabs = [['main', 'Main lifts'], ['acc', 'Accessories'], ['mus', 'Muscles'], ['ex', 'Exercise']];
+  let h = '<div class="row tabs">' + tabs.map((t) => '<button class="sm' + (t[0] === stTab ? ' on' : '') + '" data-a="sttab" data-k="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
+  if (!ids.length) return h + '<p class="muted">No data yet.</p>';
+  chartOpt = {};
+  if (stTab === 'main') {
+    const mains = ids.filter((id) => id.endsWith('|S1'));
+    chartSeries = mains.map((id) => ({ name: id.split('|')[0], pts: statData(id).pts }));
+    h += '<div class="muted">Estimated 1RM (kg) of the best set per workout, T1 lifts.</div><div class="legend">' + chartSeries.map((s, i) => '<span class="c' + i + '">' + esc(s.name) + '</span>').join('') + '</div>' +
+      '<canvas id="ch" class="chart"></canvas>' + (mains.length ? '' : '<p class="muted">No T1 data yet.</p>');
+    chartOpt = { last: true };
+  } else if (stTab === 'acc') {
+    chartSeries = [];
+    const rows = ids.filter((id) => !id.endsWith('|S1')).map((id) => ({ id, d: statData(id) }));
+    h += '<div class="muted">T2 = estimated 1RM, T3 = total reps per workout. Tap for details.</div>' + (rows.map((r) =>
+      '<button class="arow" data-a="exsel" data-id="' + esc(r.id) + '"><span class="an">' + esc(r.id.split('|')[0]) + '<small>' + (r.d.unit.startsWith('Est') ? 'e1RM' : 'reps') + '</small></span>' + spark(r.d.pts) +
+      '<span class="av">' + fmt(r.d.pts[r.d.pts.length - 1].y) + '<small>' + chgTxt(chg(r.d.pts)) + '</small></span></button>').join('') || '<p class="muted">No data yet.</p>');
+  } else if (stTab === 'mus') {
+    const groups = Object.keys(PPL);
+    const of = (g) => (id) => muscleOf(id) === g, ofc = (c) => (id) => PPL[muscleOf(id)] === c;
+    h += '<div class="muted">Hard sets per week, average of the last 4 weeks. Studies cited by coaching sources suggest about 10–20 weekly sets per muscle for growth. Push = chest, shoulders, triceps. Pull = back, biceps.</div>';
+    h += '<div class="ppl">' + ['Push', 'Pull', 'Legs', 'Core'].map((c) => '<div><b>' + avgWeekly(ofc(c)) + '</b><small>' + c + '</small></div>').join('') + '</div>';
+    h += groups.map((g) => '<button class="mrow' + (g === mGroup ? ' sel' : '') + '" data-a="mgrp" data-g="' + g + '"><span>' + g + '</span><progress max="20" value="' + avgWeekly(of(g)) + '"></progress><b>' + avgWeekly(of(g)) + '</b></button>').join('');
+    chartSeries = [{ name: mGroup, pts: weeklySets(of(mGroup), 8) }];
+    chartOpt = { zero: true, all: true };
+    h += '<div class="lbl">' + mGroup + ': sets per week (8 weeks)</div><canvas id="ch" class="chart"></canvas>';
+    h += '<div class="hist">' + ids.filter(of(mGroup)).map((id) => { const d = statData(id); return '<div><b>' + esc(id.split('|')[0]) + '</b> · ' + chgTxt(chg(d.pts)) + '</div>'; }).join('') + '</div>';
+  } else {
+    if (!ids.includes(statId)) statId = ids[0];
+    const d = statData(statId);
+    chartSeries = [{ name: statId, pts: d.pts }];
+    chartOpt = { all: true };
+    h += '<select id="statsel">' + ids.map((id) => '<option value="' + esc(id) + '"' + (id === statId ? ' selected' : '') + '>' + esc(id.split('|')[0]) + '</option>').join('') + '</select>' +
+      '<div class="muted">' + d.unit + ' per workout (Epley estimate, less exact above ~10 reps). Labels: best set (T1/T2) or weight (T3).</div><canvas id="ch" class="chart"></canvas>' +
+      '<div class="hist">' + d.pts.slice().reverse().map((p) => '<div>' + p.d + ' · <b>' + p.lab + '</b> · ' + fmt(p.y) + ' · vol ' + p.vol + ' kg</div>').join('') + '</div>';
+  }
+  return h;
 }
 
 function drawChart() {
   const cv = $('ch');
   if (!cv) return;
-  const d = statData(statId).pts, dpr = window.devicePixelRatio || 1;
+  const ser = chartSeries.filter((s) => s.pts.length), dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const c = cv.getContext('2d'); c.scale(dpr, dpr);
   const css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
-  const L = 40, R = 14, T = 22, B = 24;
-  const ys = d.map((p) => p.y);
-  let lo = Math.min(...ys), hi = Math.max(...ys);
-  if (hi - lo < 1) { lo -= 1; hi += 1; }
-  const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
-  const t0 = d[0].t, t1 = d[d.length - 1].t;
-  const X = (p, i) => (d.length === 1 ? (L + W - R) / 2 : t1 > t0 ? L + (p.t - t0) / (t1 - t0) * (W - L - R) : L + i / (d.length - 1) * (W - L - R));
+  if (!ser.length) { c.fillStyle = col('--mut'); c.font = '14px sans-serif'; c.fillText('No data yet', 16, 30); return; }
+  const L = 38, R = 16, T = 22, B = 24;
+  const all = ser.flatMap((s) => s.pts);
+  let lo = chartOpt.zero ? 0 : Math.min(...all.map((p) => p.y)), hi = Math.max(...all.map((p) => p.y));
+  if (hi - lo < 1) { lo = chartOpt.zero ? 0 : lo - 1; hi += 1; }
+  if (!chartOpt.zero) { const pad = (hi - lo) * 0.15; lo -= pad; hi += pad; } else hi *= 1.1;
+  const t0 = Math.min(...all.map((p) => p.t)), t1 = Math.max(...all.map((p) => p.t));
+  const X = (p, i, n) => (t1 > t0 ? L + (p.t - t0) / (t1 - t0) * (W - L - R) : n === 1 ? (L + W - R) / 2 : L + i / (n - 1) * (W - L - R));
   const Y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
   c.font = '11px -apple-system, sans-serif'; c.fillStyle = col('--mut'); c.strokeStyle = col('--bd'); c.lineWidth = 1;
   for (let k = 0; k <= 3; k++) {
@@ -488,16 +569,19 @@ function drawChart() {
     c.beginPath(); c.moveTo(L, y); c.lineTo(W - R, y); c.stroke();
     c.textAlign = 'right'; c.fillText(String(Math.round(v * 10) / 10), L - 4, y + 4);
   }
-  c.textAlign = 'left'; c.fillText(d[0].d.slice(5), L, H - 6);
-  c.textAlign = 'right'; c.fillText(d[d.length - 1].d.slice(5), W - R, H - 6);
-  c.strokeStyle = col('--big'); c.lineWidth = 2; c.beginPath();
-  d.forEach((p, i) => { const x = X(p, i), y = Y(p.y); if (i) c.lineTo(x, y); else c.moveTo(x, y); });
-  c.stroke();
-  c.fillStyle = col('--big'); c.textAlign = 'center';
-  d.forEach((p, i) => {
-    const x = X(p, i), y = Y(p.y);
-    c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill();
-    if (d.length <= 10 || i === d.length - 1) { c.fillStyle = col('--fg'); c.fillText(p.lab, Math.min(Math.max(x, L + 14), W - R - 14), y - 9); c.fillStyle = col('--big'); }
+  const fd = new Date(t0).toLocaleDateString('sv').slice(5), ld = new Date(t1).toLocaleDateString('sv').slice(5);
+  c.textAlign = 'left'; c.fillText(fd, L, H - 6); c.textAlign = 'right'; c.fillText(ld, W - R, H - 6);
+  ser.forEach((s, si) => {
+    const color = col('--c' + (si % 5)), n = s.pts.length;
+    c.strokeStyle = color; c.fillStyle = color; c.lineWidth = 2; c.beginPath();
+    s.pts.forEach((p, i) => { const x = X(p, i, n), y = Y(p.y); if (i) c.lineTo(x, y); else c.moveTo(x, y); });
+    c.stroke();
+    s.pts.forEach((p, i) => {
+      const x = X(p, i, n), y = Y(p.y);
+      c.beginPath(); c.arc(x, y, 3.5, 0, 7); c.fill();
+      const lab = chartOpt.all ? (n <= 10 || i === n - 1 ? p.lab : '') : (i === n - 1 ? fmt(p.y) : '');
+      if (lab) { c.fillStyle = col('--fg'); c.textAlign = 'center'; c.fillText(lab, Math.min(Math.max(x, L + 14), W - R - 14), y - 8); c.fillStyle = color; }
+    });
   });
 }
 
@@ -579,6 +663,9 @@ document.addEventListener('click', (ev) => {
   switch (a) {
     case 'home': saveInputs(); view = 'home'; render(); break;
     case 'theme': S.theme = THEMES[(THEMES.indexOf(S.theme || 'auto') + 1) % 3]; save(); applyTheme(); render(); break;
+    case 'sttab': stTab = b.dataset.k; render(); break;
+    case 'exsel': statId = b.dataset.id; stTab = 'ex'; render(); break;
+    case 'mgrp': mGroup = b.dataset.g; render(); break;
     case 'gear': view = 'gear'; render(); break;
     case 'stats': view = 'stats'; render(); break;
     case 'gadd': GEAR.bar.plates.push([1, 2]); saveGear(); render(); break;
