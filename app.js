@@ -2,7 +2,7 @@
 
 // ---------- Plan v5 ----------
 const PLAN = {
-  A: [['Squat', 'S1', 5], ['Flat Bench DB', 'S2', 2.5], ['Pullup', 'T3b', 2.5], ['Hip Thrust', 'T3a', 2.5],
+  A: [['Squat', 'S1', 5], ['Flat Bench BB', 'S2', 2.5], ['Pullup', 'T3b', 2.5], ['Hip Thrust', 'T3a', 2.5],
       ['Chest Flyes DB', 'T3a', 2.5], ['Bicep Curl DB', 'T3c', 2.5], ['Tricep Pushdown', 'T3c', 2.5], ['Ab Pulldown', 'T3c', 2.5]],
   B: [['Shoulder Press BB', 'S1', 2.5], ['Romanian Deadlift', 'S2', 2.5], ['Seated Row', 'T3b', 2.5], ['Lateral Raise Cable', 'T3a', 1.5],
       ['Leg Curl', 'T3a', 2.5], ['Rear Delt Fly Cable', 'T3c', 2.5], ['Bicep Curl DB', 'T3c', 2.5], ['Hanging Leg Raise', 'T3c', 2.5]],
@@ -30,6 +30,18 @@ let statId = '';
 // ---------- Zustand ----------
 let S = load();
 if (S.gear) applyGear(S.gear);
+// Flat Bench ist immer Langhantel: Name, Verlauf und Gerät einmalig umstellen
+function migrate() {
+  if (!JSON.stringify(S).includes('Flat Bench DB')) return;
+  S = JSON.parse(JSON.stringify(S).split('Flat Bench DB').join('Flat Bench BB'));
+  const e = S.ex['Flat Bench BB|S2'];
+  if (e) {
+    e.equip = 'bar';
+    if (e.w > 0) { e.w = snapNear(e.w, 'bar'); e.note = 'Changed to barbell: please check the weight.'; }
+  }
+  save();
+}
+migrate();
 if (!S.dbPair) { // einmalig: beidseitige Kurzhantel-Übungen auf Paar-Gewicht umstellen
   Object.keys(S.ex).forEach((id) => { if (S.ex[id].equip === 'db' && defaultEquip(id.split('|')[0]) === 'db2') S.ex[id].equip = 'db2'; });
   S.dbPair = 1; save();
@@ -564,7 +576,7 @@ const MV = {
   'Squat': { Quads: 1, Glutes: 0.5 }, 'Bulgarian Split Squat': { Quads: 1, Glutes: 0.5 },
   'Deadlift': { Glutes: 1, Hamstrings: 1, Quads: 0.5, Back: 0.5 }, 'Romanian Deadlift': { Hamstrings: 1, Glutes: 0.5 },
   'Hip Thrust': { Glutes: 1, Hamstrings: 0.5 }, 'Leg Curl': { Hamstrings: 1 },
-  'Bench Press BB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 }, 'Flat Bench DB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 },
+  'Bench Press BB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 }, 'Flat Bench BB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 },
   'Incline Bench DB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 }, 'Chest Flyes DB': { Chest: 1 },
   'Pullup': { Back: 1, Biceps: 0.5 }, 'Lat Pulldown': { Back: 1, Biceps: 0.5 }, 'Seated Row': { Back: 1, Biceps: 0.5, 'Rear delts': 0.5 },
   'Shoulder Press BB': { Shoulders: 1, Triceps: 0.5 }, 'Lateral Raise Cable': { Shoulders: 1 }, 'Rear Delt Fly Cable': { 'Rear delts': 1 },
@@ -797,7 +809,7 @@ $('imp').addEventListener('change', (ev) => {
       if (!confirm('Replace all current data with the backup? (' + d.history.length + ' workouts)')) return;
       S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear, sound: d.sound, lastExport: Date.now() };
       if (S.gear) applyGear(S.gear);
-      save(); view = 'home'; render();
+      migrate(); save(); view = 'home'; render();
     } catch (e) { alert('Import failed: ' + e.message); }
   };
   r.readAsText(f);
