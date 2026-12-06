@@ -55,8 +55,8 @@ h2 { margin: 0; font-size: 26px; }
 .meta input { width: 60px; min-height: 38px; font-size: 18px; padding: 0; border-radius: 10px; }
 .meta button { min-height: 38px; padding: 0 10px; }
 
-.tr { display: grid; grid-template-columns: 20px 54px 1fr 40px 1fr 52px; gap: 5px; align-items: center; text-align: center; padding: 2px 0; font-size: 17px; }
-.tr.hd { color: var(--mut); font-size: 13px; padding: 0; margin-top: 2px; }
+.tr { display: grid; grid-template-columns: 20px 54px 1fr 40px 1fr 52px; gap: 5px; align-items: center; text-align: center; padding: 0 7px; margin: 0 -7px; min-height: 58px; font-size: 17px; }
+.tr.hd { color: var(--mut); font-size: 13px; min-height: 0; margin-top: 2px; }
 .tr.off { color: var(--dim); }
 .tr .lt { background: var(--lt); border-radius: 8px; padding: 6px 0; color: var(--mut); font-size: 13px; }
 .tr input { min-height: 48px; font-size: 20px; padding: 0; border-radius: 10px; }
@@ -64,7 +64,7 @@ h2 { margin: 0; font-size: 26px; }
 .tr.ok span, .tr.ok input { color: var(--gray-t); }
 .tr.ok input { background: var(--bg); border-color: var(--gray-b); }
 .tr.ok button { background: var(--gray-b); color: var(--gray-t); }
-.tr.next { outline: 1px solid var(--go); border-radius: 12px; padding: 7px 7px; margin: 3px -7px; }
+.tr.next { outline: 1px solid var(--go); border-radius: 12px; }
 .tr.next button.go { background: var(--go); color: #fff; font-size: 22px; font-weight: 700; }
 
 nav { display: flex; gap: 6px; padding: 4px 10px 8px; }
@@ -121,7 +121,7 @@ nav { padding: 6px 10px 2px; }
 .arow .an { flex: 1; font-size: 16px; } .arow small, .ppl small { display: block; font-size: 12px; color: var(--mut); }
 .arow .av { text-align: right; min-width: 64px; font-weight: 700; }
 .sp { width: 80px; height: 24px; flex: none; } .sp polyline { fill: none; stroke: var(--big); stroke-width: 2; }
-.mrow span { width: 100px; font-size: 16px; } .mrow span small { display: block; font-size: 11px; color: var(--mut); } .mrow b.lo { color: var(--done); } .mrow b.in { color: var(--go); } .mrow b.hi { color: #e04b3a; } .mrow progress { flex: 1; height: 10px; accent-color: var(--go); } .mrow b { width: 36px; text-align: right; }
+.mrow span { width: 100px; font-size: 16px; } .mrow span small { display: block; font-size: 11px; color: var(--mut); } .mrow b.lo { color: var(--done); } .mrow b.in { color: var(--go); } .mrow b.hi { color: #e04b3a; } .mbar { flex: 1; height: 12px; border-radius: 6px; width: auto !important; background: linear-gradient(90deg, var(--lt) 50%, rgba(60, 170, 90, .35) 50%); overflow: hidden; } .mbar i { display: block; height: 100%; background: var(--go); } .mrow b { width: 36px; text-align: right; }
 .mrow.sel { outline: 2px solid var(--go); }
 .ppl { display: flex; gap: 8px; text-align: center; } .ppl div { flex: 1; background: var(--card); border-radius: 12px; padding: 6px; font-size: 22px; }
 .tabs button { padding: 0 4px; font-size: 14px; }

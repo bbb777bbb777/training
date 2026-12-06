@@ -236,7 +236,8 @@ function schedule(t) {
   if (!ctx || beeps[t.id]) return;
   const dt = (t.end - Date.now()) / 1000;
   if (dt > 0) {
-    beeps[t.id] = beepAt(ctx.currentTime + dt);
+    t.at = ctx.currentTime + dt - (ctx.outputLatency || 0);
+    beeps[t.id] = beepAt(Math.max(ctx.currentTime, t.at));
     beeps[t.id][0].onended = () => { t.sounded = true; };
   }
 }
@@ -245,6 +246,8 @@ function checkAlarms() {
   if (!S.cur) return;
   const now = Date.now();
   S.cur.timers.forEach((t) => {
+    // Audio-Uhr und Wanduhr laufen auseinander: Ton bei Abweichung neu an den Ablauf hängen
+    if (ctx && ctx.state === 'running' && !t.rung && now < t.end && beeps[t.id] && Math.abs((t.at - ctx.currentTime) - (t.end - now) / 1000 + (ctx.outputLatency || 0)) > 0.15) { killBeeps(t.id); schedule(t); }
     if (t.rung || now < t.end + 900) return;
     if (!ctx) { t.rung = true; return; }
     if (t.sounded) { t.rung = true; alarmLog.unshift(clock() + ' ' + t.name + ': tone played'); return; }
@@ -273,7 +276,7 @@ function soundInfo() {
 function ensureAudio() {
   if (!ctx) {
     // Typ erst in der Nutzer-Geste setzen, direkt vor dem ersten Ton (wie im Timer-Test), danach nie mehr ändern
-    if (navigator.audioSession) { try { navigator.audioSession.type = S.sound === 'pause' ? 'transient-solo' : 'transient'; } catch (e) { /* ignorieren */ } }
+    if (navigator.audioSession) { try { navigator.audioSession.type = 'transient'; } catch (e) { /* ignorieren */ } }
     ctx = new (window.AudioContext || window.webkitAudioContext)();
   }
   if (ctx.state !== 'running') { ctx.resume(); Object.keys(beeps).forEach(killBeeps); } // Zeitplan nach Unterbrechung neu aufbauen
@@ -416,7 +419,7 @@ function render() {
     top.innerHTML = '<h1>Backup</h1>' + back('home');
     m.innerHTML = '<p class="muted">Data lives only on this device (Safari and the Home Screen app have separate storage). Export regularly. The file contains your training data: never put it in the repo.</p>' +
       '<button class="pri" data-a="export">Export backup</button><button class="pri" data-a="import">Import backup</button>' +
-      '<div class="lbl">Sound</div><div class="muted">' + soundInfo() + '</div><div class="lbl">Music during alarm</div><button data-a="sndmode">' + (S.sound === 'pause' ? 'Pause music briefly' : 'Play over music') + '</button><div class="muted">Web apps cannot dim music. Pausing is the loudest option. Takes effect after closing and reopening the app.</div><button data-a="beeptest">Sound test (plays in 3 s)</button><div class="muted">' + alarmLog.join('<br>') + '</div>';
+      '<div class="lbl">Sound</div><div class="muted">' + soundInfo() + '</div><button data-a="beeptest">Sound test (plays in 3 s)</button><div class="muted">' + alarmLog.join('<br>') + '</div>';
   } else {
     view = 'home';
     top.innerHTML = '<h1>Training</h1>';
@@ -439,6 +442,7 @@ function render() {
       '<button data-a="stats">Progress</button><button data-a="hist">History</button><button data-a="backup">Backup</button><button data-a="theme">Theme: ' + (S.theme || 'auto') + '</button></div>';
     m.innerHTML = h;
   }
+  document.querySelectorAll('[data-w]').forEach((x) => { x.style.width = x.dataset.w + '%'; });
   renderTimers();
 }
 
@@ -556,7 +560,7 @@ function gearHtml() {
 
 function statData(id) {
   const type = id.split('|')[1], t12 = type === 'S1' || type === 'S2';
-  const pts = [];
+  const pts = [], hasW = S.history.some((h) => h.sets.some((s) => s.id === id && s.w > 0));
   S.history.forEach((h) => {
     const ss = h.sets.filter((s) => s.id === id);
     if (!ss.length) return;
@@ -565,10 +569,11 @@ function statData(id) {
     if (t12) {
       const b = ss.reduce((m, s) => (s.w * (1 + s.reps / 30) > m.w * (1 + m.reps / 30) ? s : m), ss[0]);
       y = Math.round(b.w * (1 + b.reps / 30) * 10) / 10; lab = fmt(b.w) + '×' + b.reps;
-    } else { y = ss.reduce((a, s) => a + s.reps, 0); lab = fmt(ss[0].w) + ' kg'; }
+    } else if (hasW) { y = Math.round(vol); lab = fmt(ss[0].w) + ' kg'; }
+    else { y = ss.reduce((a, s) => a + s.reps, 0); lab = ss.reduce((a, s) => a + s.reps, 0) + ' reps'; }
     pts.push({ d: h.date, t: Date.parse(h.date), y, lab, vol: Math.round(vol) });
   });
-  return { pts, unit: t12 ? 'Estimated 1RM (kg)' : 'Total reps' };
+  return { pts, unit: t12 ? 'Estimated 1RM (kg)' : hasW ? 'Volume (kg × reps)' : 'Total reps' };
 }
 
 // Bruchteil-Zählung: Hauptmuskel 1, Hilfsmuskel 0,5 (Satz zählt für jeden beteiligten Muskel anteilig)
@@ -645,15 +650,15 @@ function statsHtml() {
   } else if (stTab === 'acc') {
     chartSeries = [];
     const rows = ids.filter((id) => !id.endsWith('|S1')).map((id) => ({ id, d: statData(id) }));
-    h += '<div class="muted">T2 = estimated 1RM, T3 = total reps per workout. Tap for details.</div>' + (rows.map((r) =>
-      '<button class="arow" data-a="exsel" data-id="' + esc(r.id) + '"><span class="an">' + esc(r.id.split('|')[0]) + '<small>' + (r.d.unit.startsWith('Est') ? 'e1RM' : 'reps') + '</small></span>' + spark(r.d.pts) +
+    h += '<div class="muted">T2 = estimated 1RM, T3 = volume (weight × reps), bodyweight = reps. Tap for details.</div>' + (rows.map((r) =>
+      '<button class="arow" data-a="exsel" data-id="' + esc(r.id) + '"><span class="an">' + esc(r.id.split('|')[0]) + '<small>' + (r.d.unit.startsWith('Est') ? 'e1RM' : r.d.unit.startsWith('Vol') ? 'volume' : 'reps') + '</small></span>' + spark(r.d.pts) +
       '<span class="av">' + fmt(r.d.pts[r.d.pts.length - 1].y) + '<small>' + chgTxt(chg(r.d.pts)) + '</small></span></button>').join('') || '<p class="muted">No data yet.</p>');
   } else if (stTab === 'mus') {
     const groups = Object.keys(PPL);
     const of = (g) => (id) => wOf(id, g), ofc = (c) => (id) => Object.keys(PPL).reduce((s, g) => s + (PPL[g] === c ? wOf(id, g) : 0), 0);
     h += '<div class="muted">Weekly sets per muscle, average of the last 4 weeks. A set counts 1 for the main muscle and 0.5 for helpers (bench: chest 1, triceps 0.5, front shoulder 0.5; deadlift: glutes 1, hamstrings 1, quads 0.5, back 0.5). Target for growth: about 10–20 per week (green). Under 10 = orange, over 20 = red. The bar is full at 20.</div>';
     h += '<div class="ppl">' + ['Push', 'Pull', 'Legs', 'Core'].map((c) => '<div><b>' + avgWeekly(ofc(c)) + '</b><small>' + c + '</small></div>').join('') + '</div>';
-    h += groups.map((g) => (() => { const v = avgWeekly(of(g)); return '<button class="mrow' + (g === mGroup ? ' sel' : '') + '" data-a="mgrp" data-g="' + g + '"><span>' + g + '<small>' + PPL[g] + ' · 10–20</small></span><progress max="20" value="' + v + '"></progress><b class="' + (v < 10 ? 'lo' : v > 20 ? 'hi' : 'in') + '">' + v + '</b></button>'; })()).join('');
+    h += groups.map((g) => (() => { const v = avgWeekly(of(g)); return '<button class="mrow' + (g === mGroup ? ' sel' : '') + '" data-a="mgrp" data-g="' + g + '"><span>' + g + '<small>' + PPL[g] + ' · 10–20</small></span><span class="mbar"><i data-w="' + Math.min(100, v / 20 * 100) + '"></i></span><b class="' + (v < 10 ? 'lo' : v > 20 ? 'hi' : 'in') + '">' + v + '</b></button>'; })()).join('');
     chartSeries = [{ name: mGroup, pts: weeklySets(of(mGroup), 8) }];
     chartOpt = { zero: true, all: true };
     h += '<div class="lbl">' + mGroup + ': sets per week (8 weeks)</div><canvas id="ch" class="chart"></canvas>';
@@ -664,7 +669,7 @@ function statsHtml() {
     chartSeries = [{ name: statId, pts: d.pts }];
     chartOpt = { all: true };
     h += '<select id="statsel">' + ids.map((id) => '<option value="' + esc(id) + '"' + (id === statId ? ' selected' : '') + '>' + esc(id.split('|')[0]) + '</option>').join('') + '</select>' +
-      '<div class="muted">' + d.unit + ' per workout (Epley estimate, less exact above ~10 reps). Labels: best set (T1/T2) or weight (T3).</div><canvas id="ch" class="chart"></canvas>' +
+      '<div class="muted">' + d.unit + ' per workout. T1/T2: best set by Epley estimate (less exact above ~10 reps). T3: volume = weight × reps summed over all sets (bodyweight moves: total reps), so heavier weight counts.</div><canvas id="ch" class="chart"></canvas>' +
       '<div class="hist">' + d.pts.slice().reverse().map((p) => '<div>' + p.d + ' · <b>' + p.lab + '</b> · ' + fmt(p.y) + ' · vol ' + p.vol + ' kg</div>').join('') + '</div>';
   }
   return h;
@@ -844,7 +849,6 @@ document.addEventListener('click', (ev) => {
     case 'rest30': S.cur.rest[it.id] = restOf(it) + 30; save(); render(); break;
     case 'backup': view = 'backup'; render(); break;
     case 'export': doExport(); break;
-    case 'sndmode': S.sound = S.sound === 'pause' ? 'mix' : 'pause'; save(); render(); break;
     case 'beeptest': { ensureAudio(); const t = { id: 'test' + Date.now(), name: 'test', end: Date.now() + 3000 }; schedule(t); setTimeout(() => { alarmLog.unshift(clock() + ' test: ' + (t.sounded ? 'tone played' : 'no tone detected') + ', context ' + ctx.state); render(); }, 4500); render(); break; }
     case 'import': $('imp').click(); break;
     case 'resume': view = 'train'; syncWake(); render(); break;
