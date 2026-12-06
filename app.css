@@ -121,7 +121,7 @@ nav { padding: 6px 10px 2px; }
 .arow .an { flex: 1; font-size: 16px; } .arow small, .ppl small { display: block; font-size: 12px; color: var(--mut); }
 .arow .av { text-align: right; min-width: 64px; font-weight: 700; }
 .sp { width: 80px; height: 24px; flex: none; } .sp polyline { fill: none; stroke: var(--big); stroke-width: 2; }
-.mrow span { width: 82px; font-size: 16px; } .mrow progress { flex: 1; height: 10px; accent-color: var(--go); } .mrow b { width: 36px; text-align: right; }
+.mrow span { width: 100px; font-size: 16px; } .mrow span small { display: block; font-size: 11px; color: var(--mut); } .mrow b.lo { color: var(--done); } .mrow b.in { color: var(--go); } .mrow b.hi { color: #e04b3a; } .mrow progress { flex: 1; height: 10px; accent-color: var(--go); } .mrow b { width: 36px; text-align: right; }
 .mrow.sel { outline: 2px solid var(--go); }
 .ppl { display: flex; gap: 8px; text-align: center; } .ppl div { flex: 1; background: var(--card); border-radius: 12px; padding: 6px; font-size: 22px; }
 .tabs button { padding: 0 4px; font-size: 14px; }
@@ -158,3 +158,8 @@ input[type=checkbox] { width: 24px; min-height: 24px; height: 24px; flex: none; 
 .sum { display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow-y: auto; }
 .gl .txt, input.txt { font-size: 16px; }
 .gl input[data-g^=db] { width: 62px; }
+
+.pend { background: var(--card); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.pend .big { font-size: 28px; font-weight: 700; }
+.pend .row { display: flex; gap: 8px; } .pend .row button { flex: 1; }
+.pend button.agree { background: var(--ok); color: #fff; font-weight: 700; }

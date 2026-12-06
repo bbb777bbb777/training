@@ -188,9 +188,11 @@ function progress(it, sets) {
     e.stage = 0;
     if (it.type === 'S1') {
       e.w = snapNear(e.cycleBest / 1.167 * 0.85, e.equip);
+      e.pend = true; e.pendTxt = 'Last set of the cycle failed. Best set of the cycle gives an estimated 5RM of about ' + fmt(snapNear(e.cycleBest / 1.167, e.equip)) + ' kg (Epley). 85 % of that, rounded to your gear:';
       e.cycleBest = 0; e.reset5 = true;
       e.note = 'Reset: 85 % of 5RM (best set of the cycle, Epley). Suggestion, please check.';
     } else {
+      e.pend = true; e.pendTxt = 'Last set of the cycle failed. Last successful 3×10 weight was ' + fmt(e.ok10 || e.w) + ' kg, plus 7.5 kg, rounded to your gear:';
       e.w = snapNear((e.ok10 || e.w) + 7.5, e.equip);
       e.note = 'Reset: last 3×10 weight + 7.5 kg. Suggestion, please check.';
     }
@@ -208,9 +210,9 @@ function beepAt(at) {
   const list = [];
   for (let i = 0; i < 3; i++) {
     const o = ctx.createOscillator(), g = ctx.createGain(), s = at + i * 0.35;
-    o.frequency.value = 880;
+    o.type = 'square'; o.frequency.value = 1000;
     g.gain.setValueAtTime(0.0001, s);
-    g.gain.exponentialRampToValueAtTime(0.8, s + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.7, s + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, s + 0.25);
     o.connect(g).connect(ctx.destination);
     o.start(s); o.stop(s + 0.3);
@@ -259,7 +261,7 @@ function soundInfo() {
 function ensureAudio() {
   if (!ctx) {
     // Typ erst in der Nutzer-Geste setzen, direkt vor dem ersten Ton (wie im Timer-Test), danach nie mehr ändern
-    if (navigator.audioSession) { try { navigator.audioSession.type = 'transient'; } catch (e) { /* ignorieren */ } }
+    if (navigator.audioSession) { try { navigator.audioSession.type = S.sound === 'pause' ? 'transient-solo' : 'transient'; } catch (e) { /* ignorieren */ } }
     ctx = new (window.AudioContext || window.webkitAudioContext)();
   }
   if (ctx.state !== 'running') { ctx.resume(); Object.keys(beeps).forEach(killBeeps); } // Zeitplan nach Unterbrechung neu aufbauen
@@ -402,7 +404,7 @@ function render() {
     top.innerHTML = '<h1>Backup</h1>' + back('home');
     m.innerHTML = '<p class="muted">Data lives only on this device (Safari and the Home Screen app have separate storage). Export regularly. The file contains your training data: never put it in the repo.</p>' +
       '<button class="pri" data-a="export">Export backup</button><button class="pri" data-a="import">Import backup</button>' +
-      '<div class="lbl">Sound</div><div class="muted">' + soundInfo() + '</div><button data-a="beeptest">Sound test (plays in 3 s)</button><div class="muted">' + alarmLog.join('<br>') + '</div>';
+      '<div class="lbl">Sound</div><div class="muted">' + soundInfo() + '</div><div class="lbl">Music during alarm</div><button data-a="sndmode">' + (S.sound === 'pause' ? 'Pause music briefly' : 'Play over music') + '</button><div class="muted">Web apps cannot dim music. Pausing is the loudest option. Takes effect after closing and reopening the app.</div><button data-a="beeptest">Sound test (plays in 3 s)</button><div class="muted">' + alarmLog.join('<br>') + '</div>';
   } else {
     view = 'home';
     top.innerHTML = '<h1>Training</h1>';
@@ -441,7 +443,8 @@ function trainHtml() {
   const hand = e.equip === 'db2' ? e.w / 2 : e.w;
   if ((e.equip === 'db' || e.equip === 'db2') && e.w > 0 && (hand > GEAR.dumbbell.max || hand < GEAR.dumbbell.min)) h += '<div class="note">Outside your dumbbells (' + fmt(GEAR.dumbbell.min) + '–' + fmt(GEAR.dumbbell.max) + ' kg)</div>';
   if (mem.length > 1) h += '<div class="note">Superset: ' + mem.map((x) => esc(x.name)).join(' + ') + '</div>';
-  if (e.note) h += '<div class="note">' + e.note + '</div>';
+  if (e.pend) h += '<div class="note pend"><b>New weight needed</b><div>' + esc(e.pendTxt || '') + '</div><div class="big">' + fmt(e.w) + ' kg</div><div class="row"><button data-a="pendok" class="agree">Agree</button><button data-a="pendset">Set different weight</button></div></div>';
+  else if (e.note) h += '<div class="note">' + e.note + '</div>';
   if (e.reset5) h += '<details><summary class="muted">Enter tested 5RM</summary><div class="stepper gap"><input id="t5" inputmode="decimal" placeholder="5RM in kg"><button data-a="use5rm" class="sm">Apply</button></div></details>';
   h += '<div class="tr hd"><span></span><span>Last time</span><span>kg</span><span>Goal</span><span>Reps</span><span></span></div>';
   for (let i = 0; i < rows; i++) {
@@ -556,15 +559,20 @@ function statData(id) {
   return { pts, unit: t12 ? 'Estimated 1RM (kg)' : 'Total reps' };
 }
 
-const MUSCLE = {
-  'Squat': 'Legs', 'Hip Thrust': 'Legs', 'Romanian Deadlift': 'Legs', 'Leg Curl': 'Legs', 'Bulgarian Split Squat': 'Legs', 'Deadlift': 'Legs',
-  'Flat Bench DB': 'Chest', 'Chest Flyes DB': 'Chest', 'Bench Press BB': 'Chest', 'Incline Bench DB': 'Chest',
-  'Pullup': 'Back', 'Seated Row': 'Back', 'Lat Pulldown': 'Back',
-  'Shoulder Press BB': 'Shoulders', 'Lateral Raise Cable': 'Shoulders', 'Rear Delt Fly Cable': 'Shoulders',
-  'Bicep Curl DB': 'Biceps', 'Tricep Pushdown': 'Triceps', 'Ab Pulldown': 'Core', 'Hanging Leg Raise': 'Core',
+// Bruchteil-Zählung: Hauptmuskel 1, Hilfsmuskel 0,5 (Satz zählt für jeden beteiligten Muskel anteilig)
+const MV = {
+  'Squat': { Quads: 1, Glutes: 0.5 }, 'Bulgarian Split Squat': { Quads: 1, Glutes: 0.5 },
+  'Deadlift': { Glutes: 1, Hamstrings: 1, Quads: 0.5, Back: 0.5 }, 'Romanian Deadlift': { Hamstrings: 1, Glutes: 0.5 },
+  'Hip Thrust': { Glutes: 1, Hamstrings: 0.5 }, 'Leg Curl': { Hamstrings: 1 },
+  'Bench Press BB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 }, 'Flat Bench DB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 },
+  'Incline Bench DB': { Chest: 1, Triceps: 0.5, Shoulders: 0.5 }, 'Chest Flyes DB': { Chest: 1 },
+  'Pullup': { Back: 1, Biceps: 0.5 }, 'Lat Pulldown': { Back: 1, Biceps: 0.5 }, 'Seated Row': { Back: 1, Biceps: 0.5, 'Rear delts': 0.5 },
+  'Shoulder Press BB': { Shoulders: 1, Triceps: 0.5 }, 'Lateral Raise Cable': { Shoulders: 1 }, 'Rear Delt Fly Cable': { 'Rear delts': 1 },
+  'Bicep Curl DB': { Biceps: 1 }, 'Tricep Pushdown': { Triceps: 1 },
+  'Ab Pulldown': { Core: 1 }, 'Hanging Leg Raise': { Core: 1 },
 };
-const PPL = { Chest: 'Push', Shoulders: 'Push', Triceps: 'Push', Back: 'Pull', Biceps: 'Pull', Legs: 'Legs', Core: 'Core' };
-const muscleOf = (id) => MUSCLE[id.split('|')[0]] || 'Other';
+const PPL = { Chest: 'Push', Shoulders: 'Push', Triceps: 'Push', Back: 'Pull', 'Rear delts': 'Pull', Biceps: 'Pull', Quads: 'Legs', Hamstrings: 'Legs', Glutes: 'Legs', Core: 'Core' };
+const wOf = (id, g) => (MV[id.split('|')[0]] || {})[g] || 0;
 let stTab = 'main';
 let mGroup = 'Chest';
 let chartSeries = [];
@@ -583,7 +591,7 @@ function weeklySets(pred, weeks) {
   }
   S.history.forEach((h) => {
     const a = arr.find((p) => p.d === weekStart(h.date));
-    if (a) h.sets.forEach((s) => { if (pred(s.id)) a.y++; });
+    if (a) h.sets.forEach((s) => { a.y += pred(s.id); });
   });
   arr.forEach((p) => { p.lab = String(p.y); });
   return arr;
@@ -630,14 +638,14 @@ function statsHtml() {
       '<span class="av">' + fmt(r.d.pts[r.d.pts.length - 1].y) + '<small>' + chgTxt(chg(r.d.pts)) + '</small></span></button>').join('') || '<p class="muted">No data yet.</p>');
   } else if (stTab === 'mus') {
     const groups = Object.keys(PPL);
-    const of = (g) => (id) => muscleOf(id) === g, ofc = (c) => (id) => PPL[muscleOf(id)] === c;
-    h += '<div class="muted">Hard sets per week, average of the last 4 weeks. Studies cited by coaching sources suggest about 10–20 weekly sets per muscle for growth. Push = chest, shoulders, triceps. Pull = back, biceps.</div>';
+    const of = (g) => (id) => wOf(id, g), ofc = (c) => (id) => Object.keys(PPL).reduce((s, g) => s + (PPL[g] === c ? wOf(id, g) : 0), 0);
+    h += '<div class="muted">Weekly sets per muscle, average of the last 4 weeks. A set counts 1 for the main muscle and 0.5 for helpers (bench: chest 1, triceps 0.5, front shoulder 0.5; deadlift: glutes 1, hamstrings 1, quads 0.5, back 0.5). Target for growth: about 10–20 per week (green). Under 10 = orange, over 20 = red. The bar is full at 20.</div>';
     h += '<div class="ppl">' + ['Push', 'Pull', 'Legs', 'Core'].map((c) => '<div><b>' + avgWeekly(ofc(c)) + '</b><small>' + c + '</small></div>').join('') + '</div>';
-    h += groups.map((g) => '<button class="mrow' + (g === mGroup ? ' sel' : '') + '" data-a="mgrp" data-g="' + g + '"><span>' + g + '</span><progress max="20" value="' + avgWeekly(of(g)) + '"></progress><b>' + avgWeekly(of(g)) + '</b></button>').join('');
+    h += groups.map((g) => (() => { const v = avgWeekly(of(g)); return '<button class="mrow' + (g === mGroup ? ' sel' : '') + '" data-a="mgrp" data-g="' + g + '"><span>' + g + '<small>' + PPL[g] + ' · 10–20</small></span><progress max="20" value="' + v + '"></progress><b class="' + (v < 10 ? 'lo' : v > 20 ? 'hi' : 'in') + '">' + v + '</b></button>'; })()).join('');
     chartSeries = [{ name: mGroup, pts: weeklySets(of(mGroup), 8) }];
     chartOpt = { zero: true, all: true };
     h += '<div class="lbl">' + mGroup + ': sets per week (8 weeks)</div><canvas id="ch" class="chart"></canvas>';
-    h += '<div class="hist">' + ids.filter(of(mGroup)).map((id) => { const d = statData(id); return '<div><b>' + esc(id.split('|')[0]) + '</b> · ' + chgTxt(chg(d.pts)) + '</div>'; }).join('') + '</div>';
+    h += '<div class="hist">' + ids.filter((id) => of(mGroup)(id) > 0).map((id) => { const d = statData(id); return '<div><b>' + esc(id.split('|')[0]) + '</b> · ' + chgTxt(chg(d.pts)) + '</div>'; }).join('') + '</div>';
   } else {
     if (!ids.includes(statId)) statId = ids[0];
     const d = statData(statId);
@@ -787,7 +795,7 @@ $('imp').addEventListener('change', (ev) => {
       const d = JSON.parse(r.result);
       if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Not a valid backup');
       if (!confirm('Replace all current data with the backup? (' + d.history.length + ' workouts)')) return;
-      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear, lastExport: Date.now() };
+      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear, sound: d.sound, lastExport: Date.now() };
       if (S.gear) applyGear(S.gear);
       save(); view = 'home'; render();
     } catch (e) { alert('Import failed: ' + e.message); }
@@ -824,15 +832,21 @@ document.addEventListener('click', (ev) => {
     case 'rest30': S.cur.rest[it.id] = restOf(it) + 30; save(); render(); break;
     case 'backup': view = 'backup'; render(); break;
     case 'export': doExport(); break;
+    case 'sndmode': S.sound = S.sound === 'pause' ? 'mix' : 'pause'; save(); render(); break;
     case 'beeptest': { ensureAudio(); const t = { id: 'test' + Date.now(), name: 'test', end: Date.now() + 3000 }; schedule(t); setTimeout(() => { alarmLog.unshift(clock() + ' test: ' + (t.sounded ? 'tone played' : 'no tone detected') + ', context ' + ctx.state); render(); }, 4500); render(); break; }
     case 'import': $('imp').click(); break;
     case 'resume': view = 'train'; syncWake(); render(); break;
     case 'start':
       S.cur = { w: b.dataset.w, date: today(), start: Date.now(), i: 0, sets: [], timers: [], ss: {}, xtra: {}, rest: {} };
-      view = 'train'; wOpen = false; save(); syncWake(); render(); break;
+      view = 'train'; wOpen = false;
+      { const ps = items(S.cur.w).map((x, n) => [x, n]).filter(([x]) => ex(x).pend);
+        if (ps.length) { S.cur.i = ps[0][1]; save(); syncWake(); render(); showModal('<b>New weight needed</b><div>' + ps.map(([x]) => esc(x.name) + ': suggestion ' + fmt(ex(x).w) + ' kg').join('<br>') + '</div><div class="muted">Check each one at the top of its exercise: Agree or set a different weight.</div><button data-a="close" class="pri">OK</button>'); break; } }
+      save(); syncWake(); render(); break;
     case 'go': go(Number(b.dataset.i)); break;
     case 'prev': go(S.cur.i - 1); break;
     case 'next': go(S.cur.i + 1); break;
+    case 'pendok': { const e = ex(it); e.pend = false; e.note = ''; save(); render(); break; }
+    case 'pendset': { const e = ex(it); e.pend = false; e.note = ''; wOpen = true; save(); render(); break; }
     case 'wtoggle': saveInputs(); wOpen = !wOpen; render(); break;
     case 'wm': case 'wp': {
       const e = ex(it);
@@ -841,14 +855,14 @@ document.addEventListener('click', (ev) => {
     }
     case 'use5rm': {
       const v = num($('t5').value), e = ex(it);
-      if (v > 0) { e.w = snapNear(v * 0.85, e.equip); e.reset5 = false; e.note = ''; save(); render(); }
+      if (v > 0) { e.w = snapNear(v * 0.85, e.equip); e.reset5 = false; e.pend = false; e.note = ''; save(); render(); }
       break;
     }
     case 'setdone': {
       saveInputs();
       const e = ex(it), reps = Math.max(0, Math.round(num($('r').value)));
       S.cur.sets.push({ id: it.id, w: e.w, reps, t: Date.now() });
-      e.note = ''; e.reset5 = false;
+      e.note = ''; e.reset5 = false; e.pend = false;
       afterSet(it); save(); render(); break;
     }
     case 'sedit': { const r = b.parentNode.querySelector('input'); if (r) { r.focus(); r.select(); } break; }
