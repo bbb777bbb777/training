@@ -163,3 +163,14 @@ input[type=checkbox] { width: 24px; min-height: 24px; height: 24px; flex: none; 
 .pend .big { font-size: 28px; font-weight: 700; }
 .pend .row { display: flex; gap: 8px; } .pend .row button { flex: 1; }
 .pend button.agree { background: var(--ok); color: #fff; font-weight: 700; }
+
+/* aktuelle Übung deutlich hervorheben */
+.hl { background: var(--chip); border-radius: 14px; padding: 10px 10px 10px 12px; border-left: 8px solid var(--go); }
+.hl.g0 { border-left-color: var(--g0); background: color-mix(in srgb, var(--g0) 32%, var(--bg)); }
+.hl.g1 { border-left-color: var(--g1); background: color-mix(in srgb, var(--g1) 32%, var(--bg)); }
+.hl.g2 { border-left-color: var(--g2); background: color-mix(in srgb, var(--g2) 32%, var(--bg)); }
+.hl.g3 { border-left-color: var(--g3); background: color-mix(in srgb, var(--g3) 32%, var(--bg)); }
+nav button.on { background: var(--fg); color: var(--bg); }
+nav button.on.gm.g0 { background: var(--g0); } nav button.on.gm.g1 { background: var(--g1); } nav button.on.gm.g2 { background: var(--g2); } nav button.on.gm.g3 { background: var(--g3); }
+nav button.on.ok { background: var(--ok); color: #fff; outline: 3px solid var(--fg); }
+.chip.cur { outline: 3px solid var(--fg); outline-offset: -3px; }

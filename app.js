@@ -2,12 +2,12 @@
 
 // ---------- Plan v5 ----------
 const PLAN = {
-  A: [['Squat', 'S1', 5], ['Flat Bench BB', 'S2', 2.5], ['Pullup', 'T3b', 2.5], ['Hip Thrust', 'T3a', 2.5],
+  A: [['Squat', 'S1', 5], ['Flat Bench BB', 'S2', 2.5], ['Pullup', 'T3b', 2.5], ['Hip Thrust', 'T3c', 2.5],
       ['Chest Flyes DB', 'T3a', 2.5], ['Bicep Curl DB', 'T3c', 2.5], ['Tricep Pushdown', 'T3c', 2.5], ['Ab Pulldown', 'T3c', 2.5]],
   B: [['Shoulder Press BB', 'S1', 2.5], ['Romanian Deadlift', 'S2', 2.5], ['Seated Row', 'T3b', 2.5], ['Lateral Raise Cable', 'T3a', 1.5],
       ['Leg Curl', 'T3a', 2.5], ['Rear Delt Fly Cable', 'T3c', 2.5], ['Bicep Curl DB', 'T3c', 2.5], ['Hanging Leg Raise', 'T3c', 2.5]],
   C: [['Bench Press BB', 'S1', 2.5], ['Bulgarian Split Squat', 'S2', 2.5], ['Lat Pulldown', 'T3b', 2.5], ['Incline Bench DB', 'T3a', 2.5],
-      ['Hip Thrust', 'T3a', 2.5], ['Tricep Pushdown', 'T3c', 2.5], ['Bicep Curl DB', 'T3c', 2.5], ['Ab Pulldown', 'T3c', 2.5]],
+      ['Hip Thrust', 'T3c', 2.5], ['Tricep Pushdown', 'T3c', 2.5], ['Bicep Curl DB', 'T3c', 2.5], ['Ab Pulldown', 'T3c', 2.5]],
   D: [['Deadlift', 'S1', 5], ['Shoulder Press BB', 'S2', 2.5], ['Seated Row', 'T3b', 2.5], ['Leg Curl', 'T3a', 2.5],
       ['Lateral Raise Cable', 'T3a', 1.5], ['Rear Delt Fly Cable', 'T3c', 2.5], ['Bicep Curl DB', 'T3c', 2.5], ['Hanging Leg Raise', 'T3a', 2.5]],
 };
@@ -30,8 +30,19 @@ let statId = '';
 // ---------- Zustand ----------
 let S = load();
 if (S.gear) applyGear(S.gear);
+// Hip Thrust und Bicep Curl: 3×12-Regel (T3c) statt 15er-Regel, einmalig
+function to12() {
+  if (S.m12) return;
+  const fix = (id) => id.replace(/^(Hip Thrust|Bicep Curl DB)\|T3[ab]$/, '$1|T3c');
+  Object.keys(S.ex).forEach((k) => { const n = fix(k); if (n !== k) { if (!S.ex[n]) S.ex[n] = S.ex[k]; delete S.ex[k]; } });
+  Object.values(S.plan).forEach((list) => list.forEach((x) => { const n = fix(x.id); if (n !== x.id) { x.id = n; x.type = 'T3c'; } }));
+  S.history.concat(S.cur ? [S.cur] : []).forEach((h) => h.sets.forEach((s) => { s.id = fix(s.id); }));
+  S.m12 = 1;
+  save();
+}
 // Flat Bench ist immer Langhantel: Name, Verlauf und Gerät einmalig umstellen
 function migrate() {
+  to12();
   if (!JSON.stringify(S).includes('Flat Bench DB')) return;
   S = JSON.parse(JSON.stringify(S).split('Flat Bench DB').join('Flat Bench BB'));
   const e = S.ex['Flat Bench BB|S2'];
@@ -326,6 +337,7 @@ function renderTimers() {
     if (cn.textContent !== t.name) cn.textContent = t.name;
     if (ct.textContent !== txt) ct.textContent = txt;
     c.classList.toggle('done', left <= 0);
+    c.classList.toggle('cur', view === 'train' && !!S.cur && items(S.cur.w)[S.cur.i].id === t.key);
   });
 }
 async function syncWake() {
@@ -375,9 +387,10 @@ function afterSet(it) {
   } else startTimer(it);
   const key = groupOf(it), mem = members(key);
   if (mem.length < 2) { if (done) { const n = nextOpen(S.cur.i); if (n >= 0) S.cur.i = n; } return; }
-  const c = cnt(it);
-  const active = mem.filter((x) => cnt(x) < needOf(x));
-  const nxt = active.find((x) => cnt(x) < c) || active[0];
+  // Abwechseln: zuerst eine andere offene Übung der Gruppe (die mit den wenigsten Sätzen), sonst bei dieser bleiben
+  const p = mem.findIndex((x) => x.id === it.id);
+  const others = [...mem.slice(p + 1), ...mem.slice(0, p)].filter((x) => cnt(x) < needOf(x));
+  const nxt = others.sort((x, y) => cnt(x) - cnt(y))[0] || (done ? null : it);
   if (nxt) { S.cur.i = idxOf(nxt); return; }
   const n = nextOpen(Math.max(...mem.map(idxOf)), key); // Superset fertig: weiter zur nächsten regulären Übung
   if (n >= 0) S.cur.i = n;
@@ -453,7 +466,8 @@ function trainHtml() {
   const idx = done.length;
   const rows = Math.max(t.n, idx) + (S.cur.xtra[it.id] ? 1 : 0);
   const mem = members(groupOf(it));
-  let h = '<div class="hl"><div><div class="nm">' + esc(it.name) + '</div><div class="big">' + fmt(e.w) + ' kg · ' + label(it.type, e.stage) + '</div></div><button data-a="wtoggle" class="sm">Change weight</button></div>';
+  const gk = groupOf(it);
+  let h = '<div class="hl' + (mem.length > 1 ? ' g' + gcol(gk) : '') + '"><div><div class="nm">' + esc(it.name) + '</div><div class="big">' + fmt(e.w) + ' kg · ' + label(it.type, e.stage) + '</div></div><button data-a="wtoggle" class="sm">Change weight</button></div>';
   if (wOpen) h += '<div class="stepper"><button data-a="wm" aria-label="Weight down">−</button><input id="w" inputmode="decimal" value="' + fmt(e.w) + '"><button data-a="wp" aria-label="Weight up">+</button></div>';
   h += '<div class="meta"><span>' + EQUIP[e.equip] + (e.equip === 'db2' ? ' · 2×' + fmt(e.w / 2) : '') + (e.equip === 'bar' && plates(e.w) ? ' · ' + plates(e.w) : '') + '</span><span class="rest">Rest <input id="rest" aria-label="Rest seconds" inputmode="numeric" value="' + restOf(it) + '"> s <button data-a="rest30" class="sm">+30</button></span></div>';
   const hand = e.equip === 'db2' ? e.w / 2 : e.w;
@@ -812,7 +826,7 @@ $('imp').addEventListener('change', (ev) => {
       const d = JSON.parse(r.result);
       if (!d || typeof d.ex !== 'object' || !Array.isArray(d.history)) throw new Error('Not a valid backup');
       if (!confirm('Replace all current data with the backup? (' + d.history.length + ' workouts)')) return;
-      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear, sound: d.sound, lastExport: Date.now() };
+      S = { v: 1, ex: d.ex, history: d.history, cur: null, plan: d.plan || defaultPlan(), theme: d.theme || S.theme, gear: d.gear, m12: d.m12, lastExport: Date.now() };
       if (S.gear) applyGear(S.gear);
       migrate(); save(); view = 'home'; render();
     } catch (e) { alert('Import failed: ' + e.message); }

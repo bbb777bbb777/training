@@ -1,6 +1,6 @@
 'use strict';
 // Offline-Cache: erst Netz, bei Fehler Cache.
-const CACHE = 'training-v15';
+const CACHE = 'training-v16';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'geraete.js', 'icon-180.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
@@ -15,7 +15,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(fetch(e.request).then((r) => {
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => {
     const copy = r.clone();
     caches.open(CACHE).then((c) => c.put(e.request, copy));
     return r;
