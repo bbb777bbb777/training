@@ -403,7 +403,7 @@ function render() {
   const back = (to) => '<button data-a="' + to + '" class="sm">‹ Back</button>';
   if (view === 'train' && S.cur) {
     top.innerHTML = '<h1>Workout ' + WN[S.cur.w] + ' · ' + progressTxt() + '</h1><button data-a="home" class="sm">Menu</button><button data-a="finish" class="sm warn">Finish</button>';
-    m.innerHTML = trainHtml();
+    m.innerHTML = trainHtml() + '<button data-a="discard" class="sm warn gap">Discard workout</button>';
     const gk = groupKeys();
     nav.innerHTML = items(S.cur.w).map((it, i) => {
       const d = cnt(it) >= needOf(it), run = !d && cnt(it) > 0, g = groupOf(it);
@@ -442,7 +442,7 @@ function render() {
     if (S.history.length && (!S.lastExport || Date.now() - S.lastExport > 14 * 864e5)) h += '<div class="note">No backup in the last 14 days. <button data-a="backup" class="sm">Back up now</button></div>';
     h += '<div class="lbl">Other workout</div><div class="row">' +
       'ABCD'.split('').map((k) => '<button data-a="start" data-w="' + k + '">' + WN[k] + '<small>' + ago(lastDone(k)) + '</small></button>').join('') + '</div>';
-    h += S.cur ? '<button class="pri" data-a="resume">Resume workout (' + WN[S.cur.w] + ')</button>'
+    h += S.cur ? '<button class="pri" data-a="resume">Resume workout (' + WN[S.cur.w] + ')</button><button data-a="discard" class="sm warn">Discard workout</button>'
       : '<button class="pri" data-a="start" data-w="' + nextWorkout() + '">Start: Workout ' + WN[nextWorkout()] + '</button>';
     if (S.history.length) {
       h += '<div class="lbl">Last workouts</div>';
@@ -795,7 +795,7 @@ function finish(force) {
   }
   const miss = missing();
   if (miss.length && !force) {
-    showModal('<b>Missing entries:</b><div>' + miss.join('<br>') + '</div><button data-a="close" class="pri">Back to workout</button><button data-a="finish2" class="warn">Finish anyway</button>');
+    showModal('<b>Missing entries:</b><div>' + miss.join('<br>') + '</div><button data-a="close" class="pri">Back to workout</button><button data-a="finish2" class="warn">Finish anyway</button><button data-a="discard">Discard workout</button>');
     return;
   }
   items(S.cur.w).forEach((it) => {
@@ -943,6 +943,7 @@ document.addEventListener('click', (ev) => {
     case 'finish2': finish(true); break;
     case 'close': hideModal(); break;
     case 'discard':
+      if (!confirm('Discard this workout? All its logged sets are lost.')) break;
       S.cur.timers.forEach((t) => killBeeps(t.id));
       S.cur = null; view = 'home'; save(); hideModal(); syncWake(); render(); break;
   }

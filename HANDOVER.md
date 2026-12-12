@@ -1,18 +1,18 @@
 # Handover: Training v1.0
 
-State as of 2026-12-12. Service worker cache `training-v17`.
+State as of 2026-12-12. Service worker cache `training-v19`.
 
 ## Features
 
 - Four workouts A1, B1, A2, B2 (internal keys `A`-`D`); the next one is suggested.
 - Set table with last time, weight, goal and reps. Finished reps stay editable; "Redo last set" reopens the last one.
-- Colours during a workout: blue = open set or started exercise, green = done.
+- Colours during a workout: blue = open set or started exercise, light green = done.
 - One rest timer per exercise, several in parallel, with alarm tone. The screen stays on during a workout.
 - Supersets, set up in the plan or during a workout; the app alternates between the exercises.
 - Weight rounding to the available equipment, plates per side for the barbell.
 - Automatic progression and resets; a suggested reset weight is confirmed at the next workout.
 - Workout summary compared with the last same workout.
-- History with editing and deleting.
+- History with editing and deleting. A running workout can be discarded at any time (training view, menu, finish dialog). Discarding and deleting a workout ask for confirmation.
 - Progress: main lifts, accessories, weekly sets per muscle, single exercise.
 - Plan and equipment configuration, day/night theme, backup export/import.
 - UI language: English.
