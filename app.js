@@ -406,8 +406,8 @@ function render() {
     m.innerHTML = trainHtml();
     const gk = groupKeys();
     nav.innerHTML = items(S.cur.w).map((it, i) => {
-      const d = cnt(it) >= needOf(it), g = groupOf(it);
-      return '<button data-a="go" data-i="' + i + '" aria-label="' + esc(it.name) + (d ? ', done' : '') + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : '') + (g ? 'gm g' + gcol(g) : '') + '">' + (i + 1) + '</button>';
+      const d = cnt(it) >= needOf(it), run = !d && cnt(it) > 0, g = groupOf(it);
+      return '<button data-a="go" data-i="' + i + '" aria-label="' + esc(it.name) + (d ? ', done' : run ? ', in progress' : '') + '" class="' + (i === S.cur.i ? 'on ' : '') + (d ? 'ok ' : run ? 'run ' : '') + (g ? 'gm g' + gcol(g) : '') + '">' + (i + 1) + '</button>';
     }).join('') + groupKeys().map((g, gi) => {
       const ix = items(S.cur.w).map((x, i) => (groupOf(x) === g ? i : -1)).filter((i) => i >= 0);
       return ix.length < 2 ? '' : '<span class="br g' + gcol(g) + ' cs' + (ix[0] + 1) + ' ce' + (ix[ix.length - 1] + 2) + ' r' + (gi + 2) + '"></span>';
